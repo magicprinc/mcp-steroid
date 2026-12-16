@@ -14,7 +14,6 @@ import java.net.HttpURLConnection
 import java.net.URI
 import java.net.URLEncoder
 import java.util.*
-import java.util.zip.ZipFile
 
 plugins {
     kotlin("jvm")
@@ -35,10 +34,6 @@ val releaseNotesFile = rootProject.layout.projectDirectory.file("release/notes/$
 
 val targetIdeProductRaw = providers.gradleProperty("mcp.platform.product").orElse("idea").get()
 val installedIdea = providers.gradleProperty("mcp.installed.idea").orNull?.let { file(it) }
-val privateTarget = McpSteroidIdeTargets.verifierTargets.single { it.major == "263" }
-val targetIdeVersion = providers.gradleProperty("mcp.platform.version")
-    .orElse(privateTarget.version)
-    .get()
 val targetIdeProduct = when (targetIdeProductRaw.trim().lowercase()) {
     "idea", "iiu", "intellij", "intellijidea", "intellijideaultimate" -> JetBrainsIdeProduct.IntelliJIdeaUltimate
     "pycharm", "pcp", "python" -> JetBrainsIdeProduct.PyCharm
@@ -48,16 +43,7 @@ val targetIdeProduct = when (targetIdeProductRaw.trim().lowercase()) {
     )
 }
 
-// Map the IPGP-side product enum to the intellij-downloader product. The build
-// IDE selector (line ~140) and the Plugin Verifier loop (line ~287) both need
-// this mapping so the verifier IDEs match the build IDE — running the
-// IDEA verifier against a PyCharm-built plugin checks compatibility against
-// the wrong API surface and would miss PyCharm-side issues that the runtime
-// compat test catches at test time but the verifier should catch at build time.
-//
-// Closes audit #11 ("PyCharm-side verifier matrix. `verifierTargets` is
-// IDEA-only. `-Pmcp.platform.product=pycharm` switches build IDE to PyCharm
-// but Plugin Verifier still runs against IDEA").
+// A release must be built and verified against the same product.
 val verifierIdeProduct: IdeProduct = when (targetIdeProduct) {
     JetBrainsIdeProduct.IntelliJIdeaUltimate -> IdeProduct.IntelliJIdea
     JetBrainsIdeProduct.PyCharm -> IdeProduct.PyCharm
@@ -65,6 +51,12 @@ val verifierIdeProduct: IdeProduct = when (targetIdeProduct) {
     JetBrainsIdeProduct.WebStorm,
     -> error("Plugin build targets IntelliJ IDEA or PyCharm only. GoLand/WebStorm are for integration tests.")
 }
+
+val archiveTargets = McpSteroidIdeTargets.verifierTargetsFor(verifierIdeProduct)
+val privateTarget = archiveTargets.single { it.major == "263" }
+val targetIdeVersion = providers.gradleProperty("mcp.platform.version")
+    .orElse(privateTarget.version)
+    .get()
 
 repositories {
     mavenCentral()
@@ -103,6 +95,8 @@ val buildIdeTarget: IdeTarget = run {
         require(installedIdea.resolve("build.txt").readText().trim() == "IU-$targetIdeVersion") {
             "Expected installed IDEA IU-$targetIdeVersion at $installedIdea"
         }
+        privateTarget
+    } else if (targetIdeVersion == privateTarget.version) {
         privateTarget
     } else if (targetIdeVersion == McpSteroidIdeTargets.buildTarget.version) {
         McpSteroidIdeTargets.buildTarget
@@ -158,20 +152,7 @@ fun ideRootProviderFor(
 
 dependencies {
     intellijPlatform {
-        when (targetIdeProduct) {
-            // IntelliJ Ultimate goes through the in-repo `intellij-downloader`:
-            // archive resolution + download + unpack happen at script-eval time
-            // and the unpacked IDE root is fed to IPGP's `local(file)` selector.
-            // `useInstaller = true` is no longer applicable (we own the archive).
-            JetBrainsIdeProduct.IntelliJIdeaUltimate -> local(ideRootProviderFor(buildIdeTarget))
-            // PyCharm Professional also routes through intellij-downloader.
-            // Folder name becomes PY-<build>-<os>-<arch>; the resolver hits
-            // the same products API on the PCP product code.
-            JetBrainsIdeProduct.PyCharm -> local(ideRootProviderFor(buildIdeTarget, IdeProduct.PyCharm))
-            JetBrainsIdeProduct.GoLand,
-            JetBrainsIdeProduct.WebStorm,
-            -> error("Plugin build targets IntelliJ IDEA or PyCharm only. GoLand/WebStorm are for integration tests.")
-        }
+        local(ideRootProviderFor(buildIdeTarget, verifierIdeProduct))
         // Java + Kotlin plugins are TEST-ONLY. Two safety nets keep
         // production code free of either plugin's types:
         // `NoForbiddenPluginImportsTest` (compile-time) and
@@ -326,37 +307,20 @@ intellijPlatform {
         }
 
         ideaVersion {
-            // KEEP IN SYNC with `MANAGED_BACKEND_MIN_SUPPORTED_BUILD` in
-            // intellij-downloader/.../CompatibilityFloor.kt — enforced by
-            // PluginCompatibilityFloorTest. 252 + 253 are deprecated;
-            // the plugin builds against and supports 261 onward (see
-            // docs/262-EAP-PLAN.md, commit 5).
+            // The packaged descriptor and the managed backend floor are checked independently.
             sinceBuild = "263"
             untilBuild = "263.*"
         }
     }
 
     pluginVerification {
-        // IPGP 2.15+ expanded the default failureLevel with INTERNAL_API_USAGES and
-        // OVERRIDE_ONLY_API_USAGES. IU-262 marks PluginManagerCore.getPlugin/loadedPlugins
-        // @ApiStatus.Internal, and the replacement its KDoc points to (PluginDetailsService)
-        // does not exist in 261 — the two call sites (PluginDescriptorProvider,
-        // ScriptClassLoaderFactory) cannot move off the internal API while 261 stays
-        // supported. Keep OVERRIDE_ONLY as an active guard; internal-API usages stay
-        // visible in the verifier report without failing the build.
+        // Keep internal API usages visible in the report and retain the existing failure levels.
         failureLevel = listOf(
             FailureLevel.COMPATIBILITY_PROBLEMS,
             FailureLevel.OVERRIDE_ONLY_API_USAGES,
         )
         ides {
-            // Verifier IDEs go through `intellij-downloader` too. Each entry is
-            // downloaded + unpacked into `build/local-ides/<P>-<build>-<os>-<arch>/`
-            // (where <P> is IU for IDEA, PY for PyCharm) and fed to IPGP via
-            // `local(file)`. Exact release build numbers are product-specific.
-            val targets = if (installedIdea != null) listOf(privateTarget) else McpSteroidIdeTargets.verifierTargetsFor(verifierIdeProduct)
-            targets.forEach { target ->
-                local(ideRootProviderFor(target, verifierIdeProduct))
-            }
+            local(ideRootProviderFor(privateTarget, verifierIdeProduct))
         }
     }
 }
@@ -485,14 +449,16 @@ val verifyBundledKotlinCompatibility = tasks.register<VerifyBundledKotlinCompati
 // (wired below) and at :verifyPlugin time.
 //
 // Run the probe separately for every verifier target.
-val probeTargets = if (installedIdea != null) listOf(privateTarget) else McpSteroidIdeTargets.verifierTargets
-val verifyBundledKotlinxRuntimeTasks = probeTargets.map { target ->
+val probeTargets = if (installedIdea != null) listOf(privateTarget) else archiveTargets
+val runtimeProbes = probeTargets.associateWith { target ->
     tasks.register("verifyBundledKotlinxRuntime${target.major}", VerifyBundledKotlinxRuntimeTask::class) {
         group = "verification"
         description = "Run KotlinxRuntimeProbe against IDE ${target.major} (${target.version}) " +
             "to validate kotlinx-coroutines / serialization / io link compat"
 
-        ideRoot.set(layout.dir(provider { ideRootFor(target) }))
+        // Historical diagnostics always use IDEA, even when building the PyCharm release.
+        val product = if (target == privateTarget) verifierIdeProduct else IdeProduct.IntelliJIdea
+        ideRoot.set(layout.dir(ideRootProviderFor(target, product)))
         probeClasspath.from(project(":intellij-downloader").tasks.named("jar"))
         probeMainClass.set("com.jonnyzzz.mcpSteroid.ideDownloader.KotlinxRuntimeProbe")
         probeArgs.set(listOf(target.major, target.version))
@@ -500,12 +466,11 @@ val verifyBundledKotlinxRuntimeTasks = probeTargets.map { target ->
     }
 }
 
-// Umbrella so other tasks depend on "all verifier targets verified" with a single
-// reference. Required by tasks.check + tasks.verifyPlugin below.
-val verifyBundledKotlinxRuntime = tasks.register("verifyBundledKotlinxRuntime") {
+// Explicit archive diagnostics can fail on IDEs outside the packaged plugin's supported range.
+tasks.register("verifyBundledKotlinxRuntime") {
     group = "verification"
-    description = "Run KotlinxRuntimeProbe against every IDE in McpSteroidIdeTargets.verifierTargets"
-    dependsOn(verifyBundledKotlinxRuntimeTasks)
+    description = "Run KotlinxRuntimeProbe against all configured targets, including historical IDEs in archive mode"
+    dependsOn(runtimeProbes.values)
 }
 
 val ocrToolDist = configurations.create("ocrToolDist") {
@@ -635,15 +600,7 @@ val verifyBundledLibraries = tasks.register("verifyBundledLibraries") {
 
         check(allFiles.isNotEmpty()) { "no libraries found in ${allFiles.joinToString { "\n  - $it" }}" }
 
-        // The IDE owns SLF4J. A dependency can embed its classes even when Gradle excludes slf4j-api.
-        val slf4jClass = Regex("""(?:META-INF/versions/\d+/)?org/slf4j/.+\.class""")
-        zipTree(zip).matching { include("${pluginPrefix}lib/*.jar") }.forEach { jar ->
-            ZipFile(jar).use { archive ->
-                check(archive.stream().noneMatch { slf4jClass.matches(it.name) }) {
-                    "${jar.name} bundles SLF4J classes that must come from the IDE"
-                }
-            }
-        }
+        verifyBundledPluginJars(zipTree(zip).matching { include("${pluginPrefix}lib/*.jar") })
 
         val ocrFiles = allFiles.filter { it.startsWith("ocr-tesseract/") }.toSortedSet()
         check(ocrFiles.contains("ocr-tesseract/bin/ocr-tesseract:X")) { "ocr-tesseract must be included in " + ocrFiles.joinToString { "\n $it" } }
@@ -793,7 +750,7 @@ tasks.test {
 // Wire the kotlinx runtime probe into :check so local `./gradlew :ij-plugin:check`
 // catches drift; :verifyPlugin keeps the dependency too for the full CI path.
 tasks.check {
-    dependsOn(verifyBundledKotlinxRuntime)
+    dependsOn(runtimeProbes.getValue(privateTarget))
 }
 
 tasks.buildPlugin {
@@ -803,7 +760,7 @@ tasks.buildPlugin {
 
 tasks.verifyPlugin {
     dependsOn(verifyBundledKotlinCompatibility)
-    dependsOn(verifyBundledKotlinxRuntime)
+    dependsOn(runtimeProbes.getValue(privateTarget))
     dependsOn(verifyBundledLibraries)
     dependsOn(verifyClassFileVersions)
 }
