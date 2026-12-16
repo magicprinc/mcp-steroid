@@ -611,8 +611,8 @@ val verifyBundledLibraries = tasks.register("verifyBundledLibraries") {
             "lib/ktor-websockets-jvm-3.6.2.jar",
 
             // Analytics + HTTP transitives.
-            "lib/posthog-7.4.1.jar",
-            "lib/posthog-server-2.30.0.jar",
+            "lib/posthog-7.4.7.jar",
+            "lib/posthog-server-2.30.1.jar",
             "lib/okhttp-jvm-5.5.1.jar",
             "lib/okio-jvm-3.18.2.jar",
             "lib/gson-2.10.1.jar",

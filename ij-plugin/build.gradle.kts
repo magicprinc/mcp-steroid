@@ -14,6 +14,7 @@ import java.net.HttpURLConnection
 import java.net.URI
 import java.net.URLEncoder
 import java.util.*
+import java.util.zip.ZipFile
 
 plugins {
     kotlin("jvm")
@@ -634,6 +635,16 @@ val verifyBundledLibraries = tasks.register("verifyBundledLibraries") {
 
         check(allFiles.isNotEmpty()) { "no libraries found in ${allFiles.joinToString { "\n  - $it" }}" }
 
+        // The IDE owns SLF4J. A dependency can embed its classes even when Gradle excludes slf4j-api.
+        val slf4jClass = Regex("""(?:META-INF/versions/\d+/)?org/slf4j/.+\.class""")
+        zipTree(zip).matching { include("${pluginPrefix}lib/*.jar") }.forEach { jar ->
+            ZipFile(jar).use { archive ->
+                check(archive.stream().noneMatch { slf4jClass.matches(it.name) }) {
+                    "${jar.name} bundles SLF4J classes that must come from the IDE"
+                }
+            }
+        }
+
         val ocrFiles = allFiles.filter { it.startsWith("ocr-tesseract/") }.toSortedSet()
         check(ocrFiles.contains("ocr-tesseract/bin/ocr-tesseract:X")) { "ocr-tesseract must be included in " + ocrFiles.joinToString { "\n $it" } }
         check(ocrFiles.contains("ocr-tesseract/bin/ocr-tesseract.bat")) { "ocr-tesseract must be included in " + ocrFiles.joinToString { "\n $it" } }
@@ -731,8 +742,8 @@ val verifyBundledLibraries = tasks.register("verifyBundledLibraries") {
 
             "lib/okhttp-jvm-5.5.1.jar",
             "lib/okio-jvm-3.18.2.jar",
-            "lib/posthog-7.4.1.jar",
-            "lib/posthog-server-2.30.0.jar",
+            "lib/posthog-7.4.7.jar",
+            "lib/posthog-server-2.30.1.jar",
 
             "lib/kotlin-build-tools-api-2.5.0.jar",
 

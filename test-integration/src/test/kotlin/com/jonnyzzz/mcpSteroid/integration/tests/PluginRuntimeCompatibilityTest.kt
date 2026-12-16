@@ -154,6 +154,13 @@ class PluginRuntimeCompatibilityTest {
                     check(type.classLoader === context.classLoader)
                     check(jar(type).parent == jar(context).parent && jar(type).parent.fileName.toString() == "lib")
                 }
+                val platform = com.intellij.openapi.diagnostic.Logger::class.java.classLoader
+                val slf4j = Class.forName("org.slf4j.LoggerFactory", false, context.classLoader)
+                check(slf4j.classLoader === platform)
+                data class Row(
+                    @get:com.fasterxml.jackson.annotation.JsonProperty("items") val values: Array<Any?>,
+                    @get:com.fasterxml.jackson.annotation.JsonIgnore val hidden: String,
+                )
                 printJson(mapOf(
                     "ideVersion" to host.fullVersion,
                     "ideBuild" to host.build.asStringWithoutProductCode(),
@@ -161,6 +168,7 @@ class PluginRuntimeCompatibilityTest {
                     "payload" to mapOf(
                         "message" to "Привет 😊",
                         "nested" to mapOf("items" to listOf(42, true, null)),
+                        "row" to Row(arrayOf(java.util.concurrent.TimeUnit.SECONDS, "a\"b\n"), "omit"),
                     ),
                 ))
             """.trimIndent(),
@@ -169,7 +177,9 @@ class PluginRuntimeCompatibilityTest {
         ).assertExitCode(0, "execute_code should succeed")
 
         Assertions.assertTrue(result.stdout.startsWith("execution_id: "), "Missing execution ID")
-        val expected = Json.parseToJsonElement("""{"message":"Привет 😊","nested":{"items":[42,true,null]}}""")
+        val expected = Json.parseToJsonElement(
+            """{"message":"Привет 😊","nested":{"items":[42,true,null]},"row":{"items":["SECONDS","a\"b\n"]}}""",
+        )
         val actual = Json.parseToJsonElement(result.stdout.substringAfter('\n').trim()).jsonObject
         val ideVersion = actual["ideVersion"] as? JsonPrimitive
         Assertions.assertTrue(ideVersion?.isString == true && ideVersion.content.isNotBlank(), "Missing IDE version")
