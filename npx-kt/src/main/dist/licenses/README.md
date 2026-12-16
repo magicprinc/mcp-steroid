@@ -20,11 +20,9 @@ operator-facing single point of reference.
 
 ## Externally fetched components
 
-`devrig` does not bundle a JVM. It expects `java` on the
-system PATH (or `JAVA_HOME` set). This package intentionally does not
-patch its launcher with a Gradle-wrapper-level JVM downloader. When a
-future release adds a bootstrap that auto-fetches a per-OS Amazon
-Corretto 21 JDK, the Corretto legal text will travel with that
-download into `~/.mcp-steroid/jdk/<version>/legal/` rather than living
-in this package. See `TODO-NPX-BOOTSTRAPPER.md` in the repo root for
-the plan.
+The DevRig ZIP does not include a JVM. The install scripts download a
+Java 25 JDK for the host platform and check its SHA-256 digest before
+unpacking it. The JDK's license files are in the installed JDK directory.
+
+When running directly from the ZIP, use Java 25. The launcher checks
+`DEVRIG_JAVA_HOME` first, then `JAVA_HOME`, then `java` on `PATH`.

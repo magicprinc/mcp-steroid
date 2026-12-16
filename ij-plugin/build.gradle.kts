@@ -186,7 +186,8 @@ dependencies {
         // disable it at runtime**, so the probe still gates every call site behind
         // `PluginManagerCore.getPluginSet().enabledPlugins`.
         bundledPlugin("com.intellij.mcpServer")
-        if (installedIdea != null) {
+        // VCS moved out of the platform in 263, regardless of how the IDE was provisioned.
+        if (Regex("""^(?:263|2026\.3)(?:[.-]|$)""").containsMatchIn(targetIdeVersion)) {
             bundledPlugin("com.intellij.platform.vcs")
             bundledModule("intellij.platform.vcs.shared")
         }
