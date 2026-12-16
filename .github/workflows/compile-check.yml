@@ -23,7 +23,7 @@ on:
     branches: [main]
   # Also run on main so the default branch stays green and the Gradle/SDK cache layer stays warm.
   push:
-    branches: [main]
+    branches: [main, dev, private/bridge-263]
   workflow_dispatch:
 
 concurrency:

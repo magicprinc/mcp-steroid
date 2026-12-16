@@ -16,7 +16,7 @@ name: Build Plugin
 
 on:
   push:
-    branches: [main]
+    branches: [main, dev, private/bridge-263]
   # PR commits don't auto-trigger — use `workflow_dispatch` with the PR's head
   # branch to kick a build explicitly when you want one. This keeps the Actions
   # quota focused on main (where the published plugin lives) and avoids racing
