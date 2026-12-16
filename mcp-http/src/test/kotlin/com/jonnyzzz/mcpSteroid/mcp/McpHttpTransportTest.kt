@@ -15,6 +15,7 @@ import kotlinx.serialization.json.*
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.DisplayName
 import org.junit.jupiter.api.Test
 import java.net.ServerSocket
 
@@ -88,6 +89,7 @@ class McpHttpTransportTest {
         }
 
         server = embeddedServer(CIO, port = port) {
+            with(HttpAccessGuard) { installHttpAccessGuard() }
             install(SSE)
             routing {
                 with(McpHttpTransport) {
@@ -1042,9 +1044,14 @@ class McpHttpTransportTest {
 
     @Test
     fun `test CORS headers include MCP-Protocol-Version`() = runBlocking {
-        val response = client.options("http://localhost:$port/mcp")
+        val response = client.options("http://localhost:$port/mcp") {
+            header(HttpHeaders.Origin, "http://localhost:3000")
+            header(HttpHeaders.AccessControlRequestMethod, "POST")
+            header(HttpHeaders.AccessControlRequestHeaders, "Authorization, MCP-Protocol-Version")
+        }
 
         assertEquals(HttpStatusCode.NoContent, response.status)
+        assertEquals("http://localhost:3000", response.headers[HttpHeaders.AccessControlAllowOrigin])
 
         // Check CORS headers expose MCP-Protocol-Version
         @Suppress("UastIncorrectHttpHeaderInspection")
@@ -1061,6 +1068,64 @@ class McpHttpTransportTest {
             allowHeaders!!.contains(McpHttpTransport.PROTOCOL_VERSION_HEADER),
             "CORS should allow MCP-Protocol-Version header",
         )
+    }
+
+    @Test
+    @DisplayName("Foreign origins and invalid preflights are rejected without creating a session")
+    fun rejectForeignOriginAndPreflight() = runBlocking {
+        val response = client.post("http://localhost:$port/mcp") {
+            header(HttpHeaders.Origin, "https://evil.example")
+            contentType(ContentType.Application.Json)
+            setBody("""{"jsonrpc":"2.0","id":1,"method":"initialize"}""")
+        }
+        assertEquals(HttpStatusCode.Forbidden, response.status)
+        assertNull(response.headers[McpHttpTransport.SESSION_HEADER])
+        val preflight = client.options("http://localhost:$port/mcp") {
+            header(HttpHeaders.Origin, "http://localhost:3000")
+            header(HttpHeaders.AccessControlRequestMethod, "POST")
+            header(HttpHeaders.AccessControlRequestHeaders, "Authorization, X-Unapproved")
+        }
+        assertEquals(HttpStatusCode.Forbidden, preflight.status)
+        assertNull(preflight.headers[McpHttpTransport.SESSION_HEADER])
+        assertNull(preflight.headers[HttpHeaders.AccessControlAllowOrigin])
+    }
+
+    @Test
+    @DisplayName("Foreign Host is rejected before dispatch even with forwarded loopback headers")
+    fun rejectForeignHost() = runBlocking {
+        val response = client.post("http://localhost:$port/mcp") {
+            header(HttpHeaders.Host, "evil.example")
+            header("X-Forwarded-For", "127.0.0.1")
+            header("X-Forwarded-Host", "localhost")
+            contentType(ContentType.Application.Json)
+            setBody("""{"jsonrpc":"2.0","id":1,"method":"ping"}""")
+        }
+        assertEquals(HttpStatusCode.Forbidden, response.status)
+        assertNull(response.headers[McpHttpTransport.SESSION_HEADER])
+    }
+
+    @Test
+    @DisplayName("Local browser preflight and POST succeed without credentials")
+    fun browserPreflightAndPost() = runBlocking {
+        val origin = "http://localhost:3000"
+        val preflight = client.options("http://localhost:$port/mcp") {
+            header(HttpHeaders.Origin, origin)
+            header(HttpHeaders.AccessControlRequestMethod, "POST")
+            header(HttpHeaders.AccessControlRequestHeaders, "Authorization, Content-Type, MCP-Protocol-Version")
+        }
+        assertEquals(HttpStatusCode.NoContent, preflight.status)
+        assertEquals(origin, preflight.headers[HttpHeaders.AccessControlAllowOrigin])
+        assertNull(preflight.headers[McpHttpTransport.SESSION_HEADER])
+        val response = client.post("http://localhost:$port/mcp") {
+            header(HttpHeaders.Origin, origin)
+            header("X-Forwarded-For", "198.51.100.4")
+            contentType(ContentType.Application.Json)
+            setBody("""{"jsonrpc":"2.0","id":1,"method":"ping"}""")
+        }
+        assertEquals(HttpStatusCode.OK, response.status)
+        assertEquals(origin, response.headers[HttpHeaders.AccessControlAllowOrigin])
+        assertNotNull(response.headers[McpHttpTransport.SESSION_HEADER])
+        assertEquals(MCP_PROTOCOL_VERSION, response.headers[McpHttpTransport.PROTOCOL_VERSION_HEADER])
     }
 
     // ── Boundary catch-all (issue #46 A0) ─────────────────────────────────

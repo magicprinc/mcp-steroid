@@ -9,13 +9,6 @@ kotlin {
 }
 
 repositories {
-    // Numbered Kotlin 2.4.20 RC builds are published here before the final RC reaches Maven Central.
-    // TODO(docs/bta-snippet-compilation-performance.md): return to Maven Central once a regular Kotlin release contains KT-87743.
-    maven("https://packages.jetbrains.team/maven/p/kt/dev") {
-        content {
-            includeGroup("org.jetbrains.kotlin")
-        }
-    }
     mavenCentral()
 }
 
@@ -39,10 +32,11 @@ dependencies {
     // implementation directly and compat is dead weight.
     val kotlinxCoroutines = providers.gradleProperty("mcp.kotlinx.coroutines.version").get()
 
-    api("org.jetbrains.kotlin:kotlin-build-tools-api:2.4.21")
+    val compilerVersion = providers.gradleProperty("mcp.bta.version").get()
+    api("org.jetbrains.kotlin:kotlin-build-tools-api:$compilerVersion")
     api("org.jetbrains.kotlinx:kotlinx-coroutines-core:$kotlinxCoroutines")
 
-    btaImplDecl.name("org.jetbrains.kotlin:kotlin-build-tools-impl:2.4.21") {
+    btaImplDecl.name("org.jetbrains.kotlin:kotlin-build-tools-impl:$compilerVersion") {
         // The daemon execution flow is gone — in-process is the only path (the daemon
         // clears the compiler cache after each compilation, upstream KT-88183; re-check
         // when updating the kotlinc/BTA logic). These two jars exist solely for the

@@ -11,9 +11,6 @@ package com.jonnyzzz.mcpSteroid.ideDownloader
  * (`pluginConfiguration.ideaVersion.sinceBuild`) — `PluginCompatibilityFloorTest`
  * enforces the pair.
  *
- * The value is the baseline (major) build number — "261" — not the full build
- * string like "261.24374.151". Pin the baseline only; the resolver picks the
- * latest release within that baseline. 252 + 253 are deprecated as of the 262
- * EAP work (see `docs/262-EAP-PLAN.md`); users on those builds need to upgrade.
+ * Keep only the baseline here. The resolver selects a release within that baseline.
  */
-const val MANAGED_BACKEND_MIN_SUPPORTED_BUILD: String = "261"
+const val MANAGED_BACKEND_MIN_SUPPORTED_BUILD: String = "263"

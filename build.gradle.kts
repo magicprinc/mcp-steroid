@@ -7,9 +7,8 @@ import org.gradle.testing.jacoco.tasks.JacocoReport
 plugins {
     id("de.undercouch.download") version "5.7.0" apply false
     id("org.jetbrains.intellij.platform") version "2.20.1" apply false
-    id("com.github.node-gradle.node") version "7.1.0" apply false
-    kotlin("jvm") version "2.3.20" apply false
-    kotlin("plugin.serialization") version "2.3.20" apply false
+    kotlin("jvm") version "2.4.21" apply false
+    kotlin("plugin.serialization") version "2.4.21" apply false
     id("org.cyclonedx.bom") version "3.6.1" apply false
 }
 
@@ -143,6 +142,8 @@ subprojects {
     tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach {
         compilerOptions {
             jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_21)
+            languageVersion.set(org.jetbrains.kotlin.gradle.dsl.KotlinVersion.KOTLIN_2_3)
+            apiVersion.set(org.jetbrains.kotlin.gradle.dsl.KotlinVersion.KOTLIN_2_3)
             freeCompilerArgs.add("-Xjdk-release=21")
         }
     }

@@ -25,6 +25,7 @@ import kotlin.io.path.div
 import kotlin.io.path.writeText
 import org.jetbrains.kotlin.buildtools.api.CompilationResult
 import org.jetbrains.kotlin.buildtools.api.CompilerMessageRenderer
+import org.jetbrains.kotlin.buildtools.api.DelicateBuildToolsApi
 import org.jetbrains.kotlin.buildtools.api.KotlinLogger
 import org.jetbrains.kotlin.buildtools.api.arguments.JvmCompilerArguments
 
@@ -123,7 +124,7 @@ class CodeEvalManager(
 
             // Space-separated argv tokens (quoting-aware), e.g. the default
             // "-language-version 2.3 -api-version 2.3 -Xdisable-default-scripting-plugin"
-            // becomes 5 tokens — applyArgumentStrings rejects entries with embedded spaces.
+            // becomes 5 tokens — applyCommandLineArguments rejects entries with embedded spaces.
             val extraParams = ParametersListUtil.parse(Registry.stringValue("mcp.steroid.kotlinc.parameters"))
 
             val compilerMessageRenderer = RecordingCompilerMessageRenderer()
@@ -132,12 +133,13 @@ class CodeEvalManager(
                 destinationDir = outputJar,
                 compilerMessageRenderer = compilerMessageRenderer,
             ) {
-                // Must be applied FIRST: applyArgumentStrings re-applies every
+                // Must be applied FIRST: applyCommandLineArguments re-applies every
                 // argument key and would reset options configured before it back
                 // to compiler defaults. Invalid registry parameters throw — the
                 // generic handler below surfaces them as an execution error
                 // instead of silently compiling without the requested flags.
-                applyArgumentStrings(extraParams)
+                @OptIn(DelicateBuildToolsApi::class)
+                applyCommandLineArguments(extraParams)
                 set(JvmCompilerArguments.CLASSPATH, compileClasspath)
             }
 

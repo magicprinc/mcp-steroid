@@ -252,10 +252,16 @@ class SteroidsMcpServer(
 
     private fun Application.mcpModule() {
         install(requestLoggingPlugin)
+        with(HttpAccessGuard) {
+            installHttpAccessGuard(
+                extraHosts = System.getProperty("mcp.steroid.server.allowed.hosts", "")
+                    .split(',').map(String::trim).filter(String::isNotEmpty).toSet(),
+            )
+        }
         install(SSE)
         routing {
                 with(McpHttpTransport) {
-                    installMcp("/mcp", mcpServer)
+                    installMcp("/mcp", mcpServer) { NpxBridgeService.getInstance().isAuthorized(it) }
                 }
                 installNpxBridgeRoutes(
                     serverCoreProvider = { mcpServer },
@@ -386,14 +392,14 @@ class SteroidsMcpServer(
         onCall { call ->
             val startedAt = System.nanoTime()
             val method = call.request.httpMethod.value
-            val uri = call.request.uri
-            val remoteHost = call.request.local.remoteHost
-            log.info("[MCP-HTTP] <- $method $uri from $remoteHost")
+            // CIO's remoteHost performs reverse DNS and changes what subsequent remoteAddress reads return.
+            val remoteAddress = call.request.local.remoteAddress
+            log.info("[MCP-HTTP] <- $method from $remoteAddress")
 
             call.response.pipeline.intercept(ApplicationSendPipeline.After) {
                 val status = call.response.status() ?: HttpStatusCode.OK
                 val elapsedMs = (System.nanoTime() - startedAt) / 1_000_000
-                log.info("[MCP-HTTP] -> ${status.value} ${status.description} for $method $uri in ${elapsedMs}ms")
+                log.info("[MCP-HTTP] -> ${status.value} ${status.description} for $method in ${elapsedMs}ms")
             }
         }
     }

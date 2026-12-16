@@ -144,12 +144,16 @@ class PluginRuntimeCompatibilityTest {
         val result = session.mcpSteroid.mcpExecuteCode(
             code = """
                 val host = com.intellij.openapi.application.ApplicationInfo.getInstance()
-                // Ask the script context's loader, since the IDE may also bundle Jackson.
+                // Resolve actual script references, not just a reflective lookup on the plugin loader.
                 val context = this::class.java
-                val mapper = context.classLoader.loadClass("tools.jackson.databind.json.JsonMapper")
-                check(mapper.classLoader === context.classLoader)
+                val mapper = tools.jackson.databind.json.JsonMapper::class.java
                 fun jar(type: Class<*>) = java.nio.file.Path.of(com.intellij.util.PathUtil.getJarPathForClass(type))
-                check(jar(mapper).parent == jar(context).parent && jar(mapper).parent.fileName.toString() == "lib")
+                val types = listOf(mapper, tools.jackson.core.json.JsonFactory::class.java,
+                    com.fasterxml.jackson.annotation.JsonProperty::class.java)
+                for (type in types) {
+                    check(type.classLoader === context.classLoader)
+                    check(jar(type).parent == jar(context).parent && jar(type).parent.fileName.toString() == "lib")
+                }
                 printJson(mapOf(
                     "ideVersion" to host.fullVersion,
                     "ideBuild" to host.build.asStringWithoutProductCode(),

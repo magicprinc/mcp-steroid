@@ -12,10 +12,10 @@ repositories {
 dependencies {
     // JDK detection (the data model) + installer-script generation. NO project() dependencies on
     // purpose: the generator tasks compile only this module, never the rest of the build.
-    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.9.0")
-    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.10.2")
-    implementation("io.ktor:ktor-client-core:3.4.3")
-    implementation("io.ktor:ktor-client-cio:3.4.3")
+    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.13.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0")
+    implementation("io.ktor:ktor-client-core:3.6.2")
+    implementation("io.ktor:ktor-client-cio:3.6.2")
     // BouncyCastle PGP: verify the detached OpenPGP signatures (Corretto .sig, Azul signature-binary).
     // Pin the latest (1.84) — past the 1.77/1.78-era CVEs (CVE-2024-29857/30171/30172/34447); bcpg pulls
     // bcprov-jdk18on transitively at the same version.

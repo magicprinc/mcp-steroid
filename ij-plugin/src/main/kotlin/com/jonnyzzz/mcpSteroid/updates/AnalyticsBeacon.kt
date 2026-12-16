@@ -41,7 +41,7 @@ inline val analyticsBeacon: AnalyticsBeacon get() = service()
  * - status_score events (0-100 score as dedicated metric)
  * - mcp_session_initialized events (MCP client + server name/version on handshake)
  *
- * Registry key: mcp.steroid.analytics.enabled (default: true)
+ * Registry key: mcp.steroid.analytics.enabled (default: false)
  */
 @Service(Service.Level.APP)
 class AnalyticsBeacon(
@@ -49,17 +49,16 @@ class AnalyticsBeacon(
 ) : Disposable {
     private val log = thisLogger()
 
-    private val posthog: PostHogInterface? by lazy {
+    internal var posthogConfig = { PostHogConfig.builder("phc_IPtbjwwy9YIGg0YNHNxYBePijvTvHEcKAjohah6obYW").host("https://us.i.posthog.com") }
+
+    private val posthogDelegate = lazy<PostHogInterface?> {
         try {
-            val config = PostHogConfig
-                .builder("phc_IPtbjwwy9YIGg0YNHNxYBePijvTvHEcKAjohah6obYW")
-                .host("https://us.i.posthog.com")
+            val config = posthogConfig()
                 .flushIntervalSeconds(15)
                 .flushAt(10)
                 .maxQueueSize(50)
                 .maxBatchSize(5)
                 .preloadFeatureFlags(false)
-                .remoteConfig(false)
                 .sendFeatureFlagEvent(false)
                 .build()
 
@@ -76,6 +75,9 @@ class AnalyticsBeacon(
         }
     }
 
+    private val posthog by posthogDelegate
+    internal val isPosthogInitialized: Boolean get() = posthogDelegate.isInitialized()
+
     override fun dispose() = Unit
 
     fun runHeartbeat() {
@@ -89,11 +91,11 @@ class AnalyticsBeacon(
     }
 
     fun flush() {
-        posthog?.flush()
+        if (Registry.`is`("mcp.steroid.analytics.enabled", false)) posthog?.flush()
     }
 
     fun capture(event: String, project: Project? = null, properties: Map<String, Any> = emptyMap()) {
-        if (!Registry.`is`("mcp.steroid.analytics.enabled", true)) return
+        if (!Registry.`is`("mcp.steroid.analytics.enabled", false)) return
 
         coroutineScope.launch(Dispatchers.IO) {
             try {
@@ -132,6 +134,7 @@ class AnalyticsBeacon(
     }
 
     internal fun sendEventInternal(event: String, properties: Map<String, Any>) {
+        if (!Registry.`is`("mcp.steroid.analytics.enabled", false)) return
         val ph = posthog ?: return
         val appInfo = ApplicationInfo.getInstance()
         val pluginVersion = PluginDescriptorProvider.getInstance().version

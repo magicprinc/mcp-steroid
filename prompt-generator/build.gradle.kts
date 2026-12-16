@@ -16,7 +16,7 @@ application {
 }
 
 dependencies {
-    implementation("com.squareup:kotlinpoet:2.3.0")
+    implementation("com.squareup:kotlinpoet:2.4.0")
     implementation(project(":prompts-api"))
 
     testImplementation(platform("org.junit:junit-bom:6.1.3"))

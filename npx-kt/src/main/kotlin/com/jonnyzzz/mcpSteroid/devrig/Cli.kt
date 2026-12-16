@@ -1,7 +1,12 @@
 /* Copyright 2025-2026 Eugene Petrenko (mcp@jonnyzzz.com); Copyright 2025-2026 JetBrains. Use of this source code is governed by the Apache 2.0 license. */
 package com.jonnyzzz.mcpSteroid.devrig
 
+import com.github.ajalt.clikt.core.BaseCliktCommand
 import com.github.ajalt.clikt.core.CliktCommand
+import com.github.ajalt.clikt.core.CoreCliktCommand
+import com.github.ajalt.clikt.core.Context
+import com.github.ajalt.clikt.core.parse
+import com.github.ajalt.clikt.core.terminal
 import com.github.ajalt.clikt.core.CliktError
 import com.github.ajalt.clikt.core.ContextCliktError
 import com.github.ajalt.clikt.core.IncorrectOptionValueCount
@@ -106,6 +111,10 @@ fun parseDevrigCommand(
         )
     } catch (e: CliktError) {
         val exitCode = if (e.statusCode == 0) 0 else DEVRIG_USAGE_EXIT_CODE
+        // Clikt 5 leaves the aggregate without the failing subcommand's context.
+        if (e is MultiUsageError && e.context == null) {
+            e.context = e.errors.firstNotNullOfOrNull { it.context }
+        }
         val reported = (e as? UsageError)?.withCuratedMissingHints() ?: e
         val text = root.getFormattedHelp(reported) ?: reported.message ?: "Invalid arguments"
         val failingCommand = reported.failingCommand()
@@ -121,11 +130,11 @@ fun parseDevrigCommand(
     }
 }
 
-private fun CliktError.failingCommand(): CliktCommand? =
+private fun CliktError.failingCommand(): BaseCliktCommand<*>? =
     (this as? ContextCliktError)?.context?.command
         ?: (this as? MultiUsageError)?.errors?.firstNotNullOfOrNull { it.failingCommand() }
 
-private fun Array<String>.jsonEnvelopeCommand(failingCommand: CliktCommand?): String {
+private fun Array<String>.jsonEnvelopeCommand(failingCommand: BaseCliktCommand<*>?): String {
     if (failingCommand != null) {
         val path = failingCommand.currentContext.commandNameWithParents().drop(1).joinToString(" ")
         return path.ifEmpty { "devrig" }
@@ -145,18 +154,21 @@ private fun UsageError.withCuratedMissingHints(command: SchemaToolCliCommand): U
     if (this is MultiUsageError) {
         return MultiUsageError(errors.map { it.withCuratedMissingHints(command) }).also { it.context = context }
     }
-    if (this is IncorrectOptionValueCount) {
-        val name = paramName ?: return this
-        val negative = command.negativeFlagFor(name) ?: return this
-        val positive = command.positiveFlagFor(name) ?: return this
-        return UsageError(
-            "$name is a switch and takes no value; use $negative to set it false, or $positive to set it true",
-            paramName = name,
-        ).also { it.context = context }
-    }
-    if (this !is MissingOption && this !is MissingArgument && this !is MissingCliValue) return this
     val name = paramName ?: return this
-    val hint = command.missingHintFor(name) ?: return this
+    val hint = when (this) {
+        is IncorrectOptionValueCount -> {
+            // Clikt 5 reports both an absent value and an unwanted switch value here.
+            val negative = command.negativeFlagFor(name)
+            if (negative == null) {
+                command.missingHintFor(name)
+            } else {
+                val positive = command.positiveFlagFor(name) ?: return this
+                "$name is a switch and takes no value; use $negative to set it false, or $positive to set it true"
+            }
+        }
+        is MissingOption, is MissingArgument, is MissingCliValue -> command.missingHintFor(name)
+        else -> null
+    } ?: return this
     return UsageError(hint, paramName = name).also { it.context = context }
 }
 
@@ -217,15 +229,14 @@ abstract class DevrigCliktCommand(
     printHelpOnEmptyArgs: Boolean = false,
     hidden: Boolean = false,
     epilog: String = "",
-) : CliktCommand(
-    name = name,
-    help = help,
-    epilog = epilog,
-    invokeWithoutSubcommand = invokeWithoutSubcommand,
-    printHelpOnEmptyArgs = printHelpOnEmptyArgs,
-    hidden = hidden,
-) {
-    val hiddenFromHelp: Boolean = hidden
+) : CliktCommand(name = name) {
+    private val commandHelpText = help
+    private val commandEpilogText = epilog
+    override fun help(context: Context): String = commandHelpText
+    override fun helpEpilog(context: Context): String = commandEpilogText
+    override val invokeWithoutSubcommand: Boolean = invokeWithoutSubcommand
+    override val printHelpOnEmptyArgs: Boolean = printHelpOnEmptyArgs
+    override val hiddenFromHelp: Boolean = hidden
 
     private val debugFlag by option(
         "--debug",
@@ -410,12 +421,15 @@ class DevrigRootCommand(
             this.terminal = terminal
             helpFormatter = { context ->
                 object : MordantHelpFormatter(context) {
+                    override fun renderWrappedText(text: String): Widget =
+                        super.renderWrappedText(text.replace("`", ""))
+
                     override fun renderEpilog(epilog: String): Widget =
                         Text(epilog, whitespace = Whitespace.PRE)
                 }
             }
-            val defaultSuggestor = correctionSuggestor
-            correctionSuggestor = { entered, candidates ->
+            val defaultSuggestor = suggestTypoCorrection
+            suggestTypoCorrection = { entered, candidates ->
                 defaultSuggestor(entered, candidates.filterNot { it == "mpc" })
             }
         }
@@ -638,7 +652,7 @@ private class HelpCommand(
 
     override fun runCommand() {
         if (options().json) throw UsageError("--json is not supported by '${commandPath()}'")
-        var target: CliktCommand = root
+        var target: CoreCliktCommand = root
         for (token in requestedPath) {
             val expanded = target.aliases()[token] ?: listOf(token)
             for (commandName in expanded) {

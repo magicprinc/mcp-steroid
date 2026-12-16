@@ -15,7 +15,7 @@ dependencies {
     // so `generateWebsite` still never builds the plugin side of the project.
     implementation(project(":installer-gen"))
     // kotlinx-serialization for the GitHub API JSON + version.json. ZIP/XML stay JDK built-in.
-    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.9.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.13.0")
 
     testImplementation(kotlin("test"))
     testImplementation(platform("org.junit:junit-bom:6.1.3"))

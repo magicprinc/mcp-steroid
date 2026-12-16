@@ -14,10 +14,10 @@ repositories {
 }
 
 // Version constants - tessdata version should be compatible with tesseract version
-val tess4jVersion = "5.17.0"
-val lept4jVersion = "1.21.1"
-val tesseractPlatformVersion = "5.5.1-1.5.12"
-val leptonicaPlatformVersion = "1.85.0-1.5.12"
+val tess4jVersion = "5.22.0"
+val lept4jVersion = "1.25.0"
+val tesseractPlatformVersion = "5.5.3-1.5.14"
+val leptonicaPlatformVersion = "1.87.0-1.5.14"
 val tessdataVersion = "4.1.0" // tessdata 4.1.0 is compatible with Tesseract 4.x and 5.x
 
 dependencies {
@@ -28,7 +28,7 @@ dependencies {
     implementation("net.sourceforge.lept4j:lept4j:$lept4jVersion")
     implementation("org.bytedeco:tesseract-platform:$tesseractPlatformVersion")
     implementation("org.bytedeco:leptonica-platform:$leptonicaPlatformVersion")
-    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.9.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.13.0")
     constraints {
         implementation("org.bouncycastle:bcpkix-jdk18on:1.87") {
             because("Update the Bouncy Castle libraries brought in by Tess4J's PDFBox tools")
@@ -121,37 +121,22 @@ listOf(
 
 // Extract ALL Windows native DLLs into a single native/ directory in the distribution.
 // This includes:
-//   - libtesseract551.dll from tess4j (MSVC-compiled OCR engine)
-//   - libleptonica1850.dll from lept4j (MSVC-compiled image processing)
+//   - libtesseract555.dll from tess4j (MSVC-compiled OCR engine)
+//   - libleptonica1870.dll from lept4j (MSVC-compiled image processing)
 //   - MSVC runtime DLLs from JavaCPP (msvcp140.dll, vcruntime140.dll, ucrtbase.dll, etc.)
 // Having everything in one directory simplifies native library loading — just set
 // jna.library.path to native/ and the Windows DLL loader resolves all dependencies.
 // See: https://learn.microsoft.com/en-us/cpp/windows/determining-which-dlls-to-redistribute
-val extractWindowsNatives = tasks.register<Copy>("extractWindowsNatives") {
+val extractWindowsNatives = tasks.register<Sync>("extractWindowsNatives") {
     group = "build"
     description = "Extract all Windows native DLLs for distribution"
     val cp = configurations.runtimeClasspath.get().files
 
-    // Tess4J: libtesseract551.dll
-    cp.find { it.name.startsWith("tess4j") }?.let { jar ->
-        from(zipTree(jar)) {
+    // Tess4J and Lept4J now ship the matching MSVC pair. Keep their original import names.
+    for (module in listOf("tess4j", "lept4j")) {
+        from(zipTree(cp.single { it.name.startsWith("$module-") })) {
             include("win32-x86-64/*.dll")
             eachFile { path = name }
-        }
-    }
-
-    // lept4j: libleptonica1850.dll
-    // NOTE: tess4j 5.17.0's libtesseract551.dll imports libleptonica1860.dll (version mismatch
-    // between tess4j and lept4j). Create a copy with the expected name so the DLL loader finds it.
-    cp.find { it.name.startsWith("lept4j") }?.let { jar ->
-        from(zipTree(jar)) {
-            include("win32-x86-64/*.dll")
-            eachFile { path = name }
-        }
-        // Duplicate under the name tesseract actually imports
-        from(zipTree(jar)) {
-            include("win32-x86-64/libleptonica1850.dll")
-            eachFile { path = "libleptonica1860.dll" }
         }
     }
 

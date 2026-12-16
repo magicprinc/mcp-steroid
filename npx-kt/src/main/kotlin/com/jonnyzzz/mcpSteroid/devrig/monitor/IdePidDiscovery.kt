@@ -6,6 +6,7 @@ import com.jonnyzzz.mcpSteroid.PidMarker
 import com.jonnyzzz.mcpSteroid.PidMarkerJson
 import com.jonnyzzz.mcpSteroid.PluginInfo
 import com.jonnyzzz.mcpSteroid.server.backendNameForMarker
+import io.ktor.http.HttpHeaders
 import org.slf4j.LoggerFactory
 import java.net.URI
 import java.nio.file.Files
@@ -98,9 +99,16 @@ class IdePidDiscoveryService(
                 continue
             }
             val marker = try {
-                PidMarkerJson.decode(text)
+                PidMarkerJson.decode(text).also { decoded ->
+                    // Validate here because Ktor includes invalid header values in request-building errors.
+                    decoded.devrigEndpoint?.headers?.forEach { (name, value) ->
+                        HttpHeaders.checkHeaderName(name)
+                        HttpHeaders.checkHeaderValue(value)
+                    }
+                }
             } catch (e: Exception) {
-                log.warn("Skipping malformed marker file {}: {}", file, e.message)
+                // Parsing errors can include the marker body or its bearer credential.
+                log.warn("Skipping malformed marker file {}: {}", file, e.javaClass.simpleName)
                 continue
             }
             // devrig speaks ONLY the bridge endpoint advertised by the marker — never the /mcp

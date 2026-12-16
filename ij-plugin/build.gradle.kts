@@ -33,11 +33,10 @@ val releaseNotesVersion = providers.gradleProperty("mcp.release.notes.version")
 val releaseNotesFile = rootProject.layout.projectDirectory.file("release/notes/$releaseNotesVersion.md")
 
 val targetIdeProductRaw = providers.gradleProperty("mcp.platform.product").orElse("idea").get()
-// Default flows from the single source of truth in :intellij-downloader
-// (`McpSteroidIdeTargets.buildTarget.version`). The Gradle property override
-// lets CI build against a specific version (e.g. on the 262 verifier path).
+val installedIdea = providers.gradleProperty("mcp.installed.idea").orNull?.let { file(it) }
+val privateTarget = McpSteroidIdeTargets.verifierTargets.single { it.major == "263" }
 val targetIdeVersion = providers.gradleProperty("mcp.platform.version")
-    .orElse(McpSteroidIdeTargets.buildTarget.version)
+    .orElse(privateTarget.version)
     .get()
 val targetIdeProduct = when (targetIdeProductRaw.trim().lowercase()) {
     "idea", "iiu", "intellij", "intellijidea", "intellijideaultimate" -> JetBrainsIdeProduct.IntelliJIdeaUltimate
@@ -67,12 +66,6 @@ val verifierIdeProduct: IdeProduct = when (targetIdeProduct) {
 }
 
 repositories {
-    // TODO(docs/bta-snippet-compilation-performance.md): return to Maven Central once a regular Kotlin release contains KT-87743.
-    maven("https://packages.jetbrains.team/maven/p/kt/dev") {
-        content {
-            includeGroup("org.jetbrains.kotlin")
-        }
-    }
     mavenCentral()
 
     intellijPlatform {
@@ -104,7 +97,13 @@ val ideArchivesDir = rootProject.layout.buildDirectory.dir("ide-archives").get()
 // Rolling cross-major tags (LATEST-*) are rejected here so an override can't
 // reintroduce the silent-slide behaviour the matrix forbids.
 val buildIdeTarget: IdeTarget = run {
-    if (targetIdeVersion == McpSteroidIdeTargets.buildTarget.version) {
+    if (installedIdea != null) {
+        require(targetIdeProduct == JetBrainsIdeProduct.IntelliJIdeaUltimate && targetIdeVersion == privateTarget.version)
+        require(installedIdea.resolve("build.txt").readText().trim() == "IU-$targetIdeVersion") {
+            "Expected installed IDEA IU-$targetIdeVersion at $installedIdea"
+        }
+        privateTarget
+    } else if (targetIdeVersion == McpSteroidIdeTargets.buildTarget.version) {
         McpSteroidIdeTargets.buildTarget
     } else {
         require(!targetIdeVersion.contains("LATEST")) {
@@ -130,7 +129,7 @@ fun ideRootFor(
     target: IdeTarget,
     product: IdeProduct = IdeProduct.IntelliJIdea,
 ): File = localIdeCache.computeIfAbsent(LocalIdeKey(target, product)) { key ->
-    resolveAndUnpackLocally(
+    installedIdea ?: resolveAndUnpackLocally(
         target = key.target,
         downloadDir = ideArchivesDir,
         unpackBaseDir = localIdesBaseDir,
@@ -187,11 +186,36 @@ dependencies {
         // disable it at runtime**, so the probe still gates every call site behind
         // `PluginManagerCore.getPluginSet().enabledPlugins`.
         bundledPlugin("com.intellij.mcpServer")
-        testFramework(TestFrameworkType.Platform)
+        if (installedIdea != null) {
+            bundledPlugin("com.intellij.platform.vcs")
+            bundledModule("intellij.platform.vcs.shared")
+        }
+        if (installedIdea != null) testFramework(TestFrameworkType.Platform, version = targetIdeVersion)
+        else testFramework(TestFrameworkType.Platform)
+    }
+
+    installedIdea?.let { ide ->
+        // Use the matching SDK instrumenter and Kotlin module without provisioning another IDE.
+        testImplementation(files(ide.resolve("lib/intellij.libraries.jackson3.module.kotlin.jar")))
+        configurations["testImplementation"].exclude(group = "tools.jackson.module", module = "jackson-module-kotlin")
+        add("intellijPlatformJavaCompiler", files(
+            ide.resolve("plugins/java/lib/intellij.java.compiler.antTasks.jar"),
+            ide.resolve("plugins/java/lib/intellij.java.compiler.instrumentationUtil.jar"),
+            ide.resolve("plugins/java/lib/intellij.java.compiler.instrumentationUtil.java8.jar"),
+            ide.resolve("plugins/java/lib/intellij.java.guiForms.compiler.jar"),
+            ide.resolve("lib/intellij.libraries.asm.jar"),
+            ide.resolve("lib/intellij.libraries.jgoodies.forms.jar"),
+            ide.resolve("lib/forms_rt.jar"),
+        ))
     }
 
     // Package Jackson 3 for printJson instead of depending on an IDE-internal module.
     implementation("tools.jackson.core:jackson-databind:3.3.1")
+
+    // Keep scripts independent of optional IDE plugins and their Groovy versions.
+    for (module in listOf("groovy", "groovy-json", "groovy-xml")) {
+        implementation("org.apache.groovy:$module:6.0.1")
+    }
 
     implementation(project(":mcp-core"))
     // Ktor server + McpHttpTransport, transitively brings :mcp-core in
@@ -222,7 +246,7 @@ dependencies {
     implementation(project(":devrig-common"))
 
     // PostHog analytics
-    implementation("com.posthog:posthog-server:2.3.1")
+    implementation("com.posthog:posthog-server:${providers.gradleProperty("mcp.posthog.version").get()}")
 
     // Testing
     testImplementation("junit:junit:4.13.2")
@@ -234,7 +258,7 @@ dependencies {
     testImplementation("org.testcontainers:testcontainers")
 
     // Ktor client for MCP SSE transport tests
-    val ktorVersion = "3.4.3"
+    val ktorVersion = providers.gradleProperty("mcp.ktor.version").get()
     testImplementation("io.ktor:ktor-client-core:$ktorVersion")
     testImplementation("io.ktor:ktor-client-cio:$ktorVersion")
     testImplementation("io.ktor:ktor-client-content-negotiation:$ktorVersion")
@@ -305,8 +329,8 @@ intellijPlatform {
             // PluginCompatibilityFloorTest. 252 + 253 are deprecated;
             // the plugin builds against and supports 261 onward (see
             // docs/262-EAP-PLAN.md, commit 5).
-            sinceBuild = "261"
-            untilBuild = null
+            sinceBuild = "263"
+            untilBuild = "263.*"
         }
     }
 
@@ -327,7 +351,8 @@ intellijPlatform {
             // downloaded + unpacked into `build/local-ides/<P>-<build>-<os>-<arch>/`
             // (where <P> is IU for IDEA, PY for PyCharm) and fed to IPGP via
             // `local(file)`. Exact release build numbers are product-specific.
-            McpSteroidIdeTargets.verifierTargetsFor(verifierIdeProduct).forEach { target ->
+            val targets = if (installedIdea != null) listOf(privateTarget) else McpSteroidIdeTargets.verifierTargetsFor(verifierIdeProduct)
+            targets.forEach { target ->
                 local(ideRootProviderFor(target, verifierIdeProduct))
             }
         }
@@ -343,7 +368,8 @@ intellijPlatformTesting {
             // Populates the suffixed intellijPlatformTestDependencies_integrationTest
             // configuration with opentest4j + IntelliJ test framework JARs. Without this
             // the test JVM hits NoClassDefFoundError on org.opentest4j.AssertionFailedError.
-            testFramework(TestFrameworkType.Platform)
+            if (installedIdea != null) testFramework(TestFrameworkType.Platform, version = targetIdeVersion)
+            else testFramework(TestFrameworkType.Platform)
 
             task {
                 group = "verification"
@@ -391,6 +417,10 @@ tasks.withType<Test>().configureEach {
 tasks {
     test {
         useJUnit()
+        if (installedIdea != null) {
+            systemProperty("mcp.steroid.test.installedBuild", targetIdeVersion)
+            minHeapSize = "1g"
+        }
 
         extensions.configure<JacocoTaskExtension> {
             // The IDE plugin classloader can define plugin classes without a code source location.
@@ -437,7 +467,7 @@ val verifyBundledKotlinCompatibility = tasks.register<VerifyBundledKotlinCompati
     val sourceSets = project.extensions.getByType<SourceSetContainer>()
     mainRuntimeClasspath.from(sourceSets.getByName("main").runtimeClasspath)
     mainRuntimeClasspath.from(configurations.getByName("intellijPlatformDependency"))
-    bundledKotlinVersion.set("2.4.21")
+    bundledKotlinVersion.set(providers.gradleProperty("mcp.bta.version"))
     kotlinPluginVersion.set(providers.provider {
         plugins.getPlugin(org.jetbrains.kotlin.gradle.plugin.KotlinPluginWrapper::class.java).pluginVersion
     })
@@ -453,7 +483,8 @@ val verifyBundledKotlinCompatibility = tasks.register<VerifyBundledKotlinCompati
 // (wired below) and at :verifyPlugin time.
 //
 // Run the probe separately for every verifier target.
-val verifyBundledKotlinxRuntimeTasks = McpSteroidIdeTargets.verifierTargets.map { target ->
+val probeTargets = if (installedIdea != null) listOf(privateTarget) else McpSteroidIdeTargets.verifierTargets
+val verifyBundledKotlinxRuntimeTasks = probeTargets.map { target ->
     tasks.register("verifyBundledKotlinxRuntime${target.major}", VerifyBundledKotlinxRuntimeTask::class) {
         group = "verification"
         description = "Run KotlinxRuntimeProbe against IDE ${target.major} (${target.version}) " +
@@ -622,19 +653,19 @@ val verifyBundledLibraries = tasks.register("verifyBundledLibraries") {
         val kotlincFiles = allFiles.filter { it.startsWith("kotlinc/") }.toSortedSet()
         val expectedKotlincFiles = sortedSetOf(
             "kotlinc/annotations-13.0.jar",
-            "kotlinc/kotlin-build-tools-api-2.4.21.jar",
-            "kotlinc/kotlin-build-tools-cri-impl-2.4.21.jar",
-            "kotlinc/kotlin-build-tools-impl-2.4.21.jar",
-            "kotlinc/kotlin-compiler-embeddable-2.4.21.jar",
+            "kotlinc/kotlin-build-tools-api-2.5.0.jar",
+            "kotlinc/kotlin-build-tools-cri-impl-2.5.0.jar",
+            "kotlinc/kotlin-build-tools-impl-2.5.0.jar",
+            "kotlinc/kotlin-compiler-embeddable-2.5.0.jar",
             // kotlin-daemon-embeddable stays even though the daemon flow is gone: BTA 2.4.20 RC
             // eagerly links daemon-common (CompileService.TargetPlatform) on every compile,
             // and it is a declared runtime dep of kotlin-compiler-embeddable. See :kotlin-cli.
-            "kotlinc/kotlin-daemon-embeddable-2.4.21.jar",
+            "kotlinc/kotlin-daemon-embeddable-2.5.0.jar",
             "kotlinc/kotlin-reflect-1.6.10.jar",
-            "kotlinc/kotlin-script-runtime-2.4.21.jar",
-            "kotlinc/kotlin-stdlib-2.4.21.jar",
-            "kotlinc/kotlin-tooling-core-2.4.21.jar",
+            "kotlinc/kotlin-stdlib-2.5.0.jar",
+            "kotlinc/kotlin-tooling-core-2.5.0.jar",
             "kotlinc/kotlinx-coroutines-core-jvm-1.8.0.jar",
+            "kotlinc/typescript-export-standalone-embeddable-2.5.0.jar",
         )
         if (kotlincFiles != expectedKotlincFiles) {
             throw GradleException(buildString {
@@ -675,32 +706,34 @@ val verifyBundledLibraries = tasks.register("verifyBundledLibraries") {
             "lib/prompts-$pluginVersion.jar",
 
             //libraries
-            "lib/config-1.4.5.jar",
+            "lib/config-1.4.10.jar",
+            "lib/groovy-6.0.1.jar",
+            "lib/groovy-json-6.0.1.jar",
+            "lib/groovy-xml-6.0.1.jar",
             "lib/gson-2.10.1.jar",
             "lib/jackson-annotations-2.23.jar",
             "lib/jackson-core-3.3.1.jar",
             "lib/jackson-databind-3.3.1.jar",
-            "lib/jansi-2.4.2.jar",
 
-            "lib/ktor-events-jvm-3.4.3.jar",
-            "lib/ktor-http-cio-jvm-3.4.3.jar",
-            "lib/ktor-http-jvm-3.4.3.jar",
-            "lib/ktor-io-jvm-3.4.3.jar",
-            "lib/ktor-network-jvm-3.4.3.jar",
-            "lib/ktor-serialization-jvm-3.4.3.jar",
-            "lib/ktor-server-cio-jvm-3.4.3.jar",
-            "lib/ktor-server-core-jvm-3.4.3.jar",
-            "lib/ktor-server-sse-jvm-3.4.3.jar",
-            "lib/ktor-sse-jvm-3.4.3.jar",
-            "lib/ktor-utils-jvm-3.4.3.jar",
-            "lib/ktor-websockets-jvm-3.4.3.jar",
+            "lib/ktor-events-jvm-3.6.2.jar",
+            "lib/ktor-http-cio-jvm-3.6.2.jar",
+            "lib/ktor-http-jvm-3.6.2.jar",
+            "lib/ktor-io-jvm-3.6.2.jar",
+            "lib/ktor-network-jvm-3.6.2.jar",
+            "lib/ktor-serialization-jvm-3.6.2.jar",
+            "lib/ktor-server-cio-jvm-3.6.2.jar",
+            "lib/ktor-server-core-jvm-3.6.2.jar",
+            "lib/ktor-server-sse-jvm-3.6.2.jar",
+            "lib/ktor-sse-jvm-3.6.2.jar",
+            "lib/ktor-utils-jvm-3.6.2.jar",
+            "lib/ktor-websockets-jvm-3.6.2.jar",
 
             "lib/okhttp-jvm-5.5.1.jar",
             "lib/okio-jvm-3.18.2.jar",
-            "lib/posthog-6.6.2.jar",
-            "lib/posthog-server-2.3.1.jar",
+            "lib/posthog-7.4.1.jar",
+            "lib/posthog-server-2.30.0.jar",
 
-            "lib/kotlin-build-tools-api-2.4.21.jar",
+            "lib/kotlin-build-tools-api-2.5.0.jar",
 
         ).toSortedSet()
 

@@ -134,11 +134,14 @@
         <!-- Storage folder configuration -->
         <registryKey key="mcp.steroid.storage.path" defaultValue=""
             description="Custom path for MCP execution storage. Empty (default) uses ~/.mcp-steroid/runs/"/>
-        <registryKey key="mcp.steroid.idea.description.enabled" defaultValue="true"
+        <registryKey key="mcp.steroid.idea.description.enabled" defaultValue="false"
             description="Generate .idea/mcp-steroid.md description file in projects"/>
 
-        <registryKey key="mcp.steroid.analytics.enabled" defaultValue="true"
+        <registryKey key="mcp.steroid.analytics.enabled" defaultValue="false"
             description="Toggles minimalistic analytics from the plugin"/>
+
+        <registryKey key="mcp.steroid.vcs.silence.enabled" defaultValue="false"
+            description="Silence default VCS add and remove confirmations"/>
 
         <!-- Kotlinc configuration -->
         <registryKey key="mcp.steroid.kotlinc.parameters" defaultValue="-language-version 2.3 -api-version 2.3 -Xdisable-default-scripting-plugin"

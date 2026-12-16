@@ -3,6 +3,7 @@ package com.jonnyzzz.mcpSteroid.ocr
 
 import com.intellij.testFramework.common.timeoutRunBlocking
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
+import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.Paths
 import java.util.Locale
@@ -16,6 +17,21 @@ class OcrProcessClientTest : BasePlatformTestCase() {
         val image = loadImage("hello-ocr.png")
         val result = OcrProcessClient.getInstance().extractText(image)
         assertContainsTokens(result, "HELLO", "OCR")
+    }
+
+    fun testInvalidImageReportsFailureAndNextImageSucceeds(): Unit = timeoutRunBlocking(90.seconds) {
+        val client = OcrProcessClient.getInstance()
+        val dir = Files.createTempDirectory("ocr-test")
+        try {
+            val invalid = Files.writeString(dir.resolve("invalid.png"), "not an image")
+            val failure = runCatching { client.extractText(invalid) }.exceptionOrNull()
+            assertTrue(failure is IllegalStateException && failure.message.orEmpty().contains("Unable to read OCR image"))
+        } finally {
+            Files.deleteIfExists(dir.resolve("ocr-args.txt"))
+            Files.deleteIfExists(dir.resolve("invalid.png"))
+            Files.delete(dir)
+        }
+        assertContainsTokens(client.extractText(loadImage("hello-ocr.png")), "HELLO", "OCR")
     }
 
     fun testExtractsMultiLineText(): Unit = timeoutRunBlocking(90.seconds) {

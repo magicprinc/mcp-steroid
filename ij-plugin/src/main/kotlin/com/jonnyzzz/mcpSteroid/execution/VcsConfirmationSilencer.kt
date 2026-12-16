@@ -4,6 +4,7 @@ package com.jonnyzzz.mcpSteroid.execution
 import com.intellij.openapi.diagnostic.Logger
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.startup.ProjectActivity
+import com.intellij.openapi.util.registry.Registry
 import com.intellij.openapi.vcs.AbstractVcs
 import com.intellij.openapi.vcs.ProjectLevelVcsManager
 import com.intellij.openapi.vcs.VcsConfiguration
@@ -11,7 +12,7 @@ import com.intellij.openapi.vcs.VcsMappingListener
 import com.intellij.openapi.vcs.VcsShowConfirmationOption
 
 /**
- * Permanently silence the IntelliJ "Add files to Git/VCS?" and "Remove files
+ * When explicitly enabled, silence the IntelliJ "Add files to Git/VCS?" and "Remove files
  * from VCS?" confirmation dialogs for every project that opens with MCP Steroid
  * installed.
  *
@@ -80,6 +81,7 @@ class VcsConfirmationSilencer : ProjectActivity {
     }
 
     private fun silenceFor(project: Project, pm: ProjectLevelVcsManager) {
+        if (!Registry.`is`("mcp.steroid.vcs.silence.enabled", false)) return
         val activeVcss = pm.getAllActiveVcss()
         if (activeVcss.isEmpty()) {
             log.debug("[mcp-vcs-silencer] No active VCS for project '${project.name}' — no confirmation to silence")

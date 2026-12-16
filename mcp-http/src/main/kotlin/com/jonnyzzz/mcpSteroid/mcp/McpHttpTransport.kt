@@ -43,7 +43,7 @@ object McpHttpTransport {
     /**
      * Install MCP routes at the specified path.
      */
-    fun Route.installMcp(path: String, server: McpServerCore) {
+    fun Route.installMcp(path: String, server: McpServerCore, authorize: (String?) -> Boolean = { false }) {
         route(path) {
             // OPTIONS - CORS preflight
             options {
@@ -52,6 +52,7 @@ object McpHttpTransport {
 
             // POST - Handle incoming messages (requests and notifications)
             post {
+                if (!authorizeCall(call, authorize)) return@post
                 addCorsHeaders(call)
                 handlePost(call, server)
             }
@@ -61,61 +62,75 @@ object McpHttpTransport {
             // - Client MUST include Accept header with text/event-stream
             // - Server MUST return Content-Type: text/event-stream OR HTTP 405 Method Not Allowed
             get {
+                if (!authorizeCall(call, authorize)) return@get
                 addCorsHeaders(call)
                 handleGet(call, server)
             }
 
             // DELETE - Terminate session
             delete {
+                if (!authorizeCall(call, authorize)) return@delete
                 addCorsHeaders(call)
-                val remoteHost = call.request.local.remoteHost
-                log.info("[MCP] DELETE request from $remoteHost")
+                val remoteAddress = call.request.local.remoteAddress
+                log.info("[MCP] DELETE request from $remoteAddress")
                 handleDelete(call, server)
             }
         }
+    }
+
+    private suspend fun authorizeCall(call: ApplicationCall, authorize: (String?) -> Boolean): Boolean {
+        val local = call.request.local
+        if (HttpAccessGuard.authorizedMcp(
+                HttpAccessGuard.localConnection(local.remoteAddress, local.localAddress),
+                call.request.headers.getAll(HttpHeaders.Authorization)?.singleOrNull(), authorize,
+            )) return true
+        call.respond(HttpStatusCode.Unauthorized)
+        return false
     }
 
     /**
      * Handle OPTIONS preflight requests for CORS.
      */
     private suspend fun handleOptions(call: ApplicationCall) {
-        val remoteHost = call.request.local.remoteHost
-        log.info("[MCP] OPTIONS request from $remoteHost - returning CORS headers")
+        val headers = call.request.headers
+        val methods = headers.getAll(HttpHeaders.AccessControlRequestMethod)
+        val requested = headers.getAll(HttpHeaders.AccessControlRequestHeaders)
+        if (headers[HttpHeaders.Origin] == null || methods?.size != 1 || (requested != null && requested.size != 1) ||
+            !HttpAccessGuard.validPreflight(methods.single(), requested?.single())) {
+            call.respond(HttpStatusCode.Forbidden)
+            return
+        }
+        val remoteAddress = call.request.local.remoteAddress
+        log.info("[MCP] OPTIONS request from $remoteAddress - returning CORS headers")
         addCorsHeaders(call)
         call.respond(HttpStatusCode.NoContent)
     }
 
     /**
-     * Add CORS headers to allow cross-origin requests from Claude CLI and other tools.
+     * Echo the validated local browser origin, without allowing arbitrary origins.
      */
     private fun addCorsHeaders(call: ApplicationCall) {
-        call.response.header("Access-Control-Allow-Origin", "*")
-        call.response.header("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS")
-        call.response.header(
-            "Access-Control-Allow-Headers",
-            "Content-Type, Accept, $SESSION_HEADER, $SESSION_NOTICE_HEADER, $PROTOCOL_VERSION_HEADER"
-        )
-        call.response.header("Access-Control-Expose-Headers", "$SESSION_HEADER, $SESSION_NOTICE_HEADER, $PROTOCOL_VERSION_HEADER")
+        call.response.header(HttpHeaders.Vary, HttpHeaders.Origin)
+        call.request.headers[HttpHeaders.Origin]?.let { origin ->
+            call.response.header(HttpHeaders.AccessControlAllowOrigin, origin)
+            call.response.header(HttpHeaders.AccessControlAllowMethods, "GET, POST, DELETE, OPTIONS")
+            call.response.header(HttpHeaders.AccessControlAllowHeaders, HttpAccessGuard.requestHeaders.joinToString())
+            call.response.header(HttpHeaders.AccessControlExposeHeaders, "$SESSION_HEADER, $SESSION_NOTICE_HEADER, $PROTOCOL_VERSION_HEADER")
+        }
         // Per MCP 2025-11-25 spec: Include protocol version in all responses
         call.response.header(PROTOCOL_VERSION_HEADER, MCP_PROTOCOL_VERSION)
     }
 
     private suspend fun handlePost(call: ApplicationCall, server: McpServerCore) {
         // Log incoming request details
-        val remoteHost = call.request.local.remoteHost
-        val userAgent = call.request.userAgent() ?: "unknown"
-        log.info("[MCP] POST request from $remoteHost (User-Agent: $userAgent)")
-
-        // Log all headers for debugging
-        call.request.headers.forEach { name, values ->
-            log.debug("[MCP] Header: $name = ${values.joinToString(", ")}")
-        }
+        val remoteAddress = call.request.local.remoteAddress
+        log.info("[MCP] POST request from $remoteAddress")
 
         // Validate Accept header per MCP spec
         // Client MUST include Accept header that includes application/json
         val acceptHeader = call.request.accept()
         if (acceptHeader != null && !acceptsJson(acceptHeader)) {
-            log.warn("[MCP] Rejecting request: Accept header '$acceptHeader' doesn't include application/json")
+            log.warn("[MCP] Rejecting request: Accept header doesn't include application/json")
             call.respond(HttpStatusCode.NotAcceptable, "Accept header must include application/json")
             return
         }
@@ -124,7 +139,7 @@ object McpHttpTransport {
         // Client MUST include Content-Type: application/json
         val contentType = call.request.contentType()
         if (!contentType.match(ContentType.Application.Json)) {
-            log.warn("[MCP] Rejecting request: Content-Type '$contentType' is not application/json")
+            log.warn("[MCP] Rejecting request: Content-Type is not application/json")
             call.respond(HttpStatusCode.UnsupportedMediaType, "Content-Type must be application/json")
             return
         }
@@ -140,11 +155,10 @@ object McpHttpTransport {
         val (session, isNewSession, sessionNotice) = if (sessionId != null) {
             val existingSession = server.sessionManager.getSession(sessionId)
             if (existingSession != null) {
-                log.debug("[MCP] Using existing session: $sessionId")
+                log.debug("[MCP] Using existing session")
                 Triple(existingSession, false, null)
             } else {
-                log.info("[MCP] Unknown session ID: $sessionId (likely IDE was restarted)")
-                log.info("[MCP] Creating new session for client (User-Agent: $userAgent)")
+                log.info("[MCP] Unknown session ID (likely IDE was restarted); creating a new session")
                 Triple(server.sessionManager.createSession(), true, UNKNOWN_SESSION_NOTICE)
             }
         } else {
@@ -152,16 +166,12 @@ object McpHttpTransport {
             Triple(server.sessionManager.createSession(), true, null)
         }
 
-        // Log the request body (truncated for large payloads)
-        val truncatedBody = if (body.length > 500) body.take(500) + "...[truncated]" else body
-        log.info("[MCP] Request body: $truncatedBody")
-
         // Set session-id headers BEFORE the boundary so a newly created
         // session is communicated to the client even when `handleMessage`
         // throws. Otherwise the client reconnects with its stale id and the
         // server creates a *second* session for the same logical client.
         if (isNewSession) {
-            log.info("[MCP] Returning new session ID: ${session.id}")
+            log.info("[MCP] Returning new session ID")
             call.response.header(SESSION_HEADER, session.id)
         }
         if (sessionNotice != null) {
@@ -198,8 +208,7 @@ object McpHttpTransport {
             val response = server.handleMessage(body, session)
 
             if (response != null) {
-                val truncatedResponse = if (response.length > 500) response.take(500) + "...[truncated]" else response
-                log.info("[MCP] Response: $truncatedResponse")
+                log.info("[MCP] Returning response")
                 call.respondText(response, ContentType.Application.Json)
             } else {
                 log.info("[MCP] Notification processed, returning 202 Accepted")
@@ -208,7 +217,7 @@ object McpHttpTransport {
         } catch (e: CancellationException) {
             throw e
         } catch (t: Throwable) {
-            log.error("[MCP] Unexpected error in handlePost", t)
+            log.error("[MCP] Unexpected error in handlePost: ${t.javaClass.simpleName}")
             val errorResponse = encodeJsonRpcError(
                 id = extractRequestId(body),
                 code = JsonRpcErrorCodes.INTERNAL_ERROR,
@@ -223,11 +232,7 @@ object McpHttpTransport {
                 // IO error mid-send). The primary failure is already logged
                 // above; do not let this secondary throw escape into ktor,
                 // which would emit a default 500 and double the log line.
-                log.warn(
-                    "[MCP] Failed to send JSON-RPC error response (response stream may be half-committed): " +
-                        "${sendFailure.message}",
-                    sendFailure,
-                )
+                log.warn("[MCP] Failed to send JSON-RPC error response: ${sendFailure.javaClass.simpleName}")
             }
         }
     }
@@ -258,16 +263,15 @@ object McpHttpTransport {
      * which means it accepts both - we should return JSON in this case.
      */
     private suspend fun handleGet(call: ApplicationCall, server: McpServerCore) {
-        val remoteHost = call.request.local.remoteHost
-        val userAgent = call.request.userAgent() ?: "unknown"
-        log.info("[MCP] GET request from $remoteHost (User-Agent: $userAgent)")
+        val remoteAddress = call.request.local.remoteAddress
+        log.info("[MCP] GET request from $remoteAddress")
 
         val acceptHeader = call.request.accept()
 
         // If client accepts JSON (either directly or via wildcard), return server info
         // This is the common case for health checks from Claude CLI
         if (acceptHeader == null || acceptsJson(acceptHeader)) {
-            log.info("[MCP] GET request from $remoteHost - returning server info (accepts JSON)")
+            log.info("[MCP] GET request from $remoteAddress - returning server info (accepts JSON)")
             val serverInfo = server.serverInfo
             val payload = buildJsonObject {
                 put("name", JsonPrimitive(serverInfo.name))
@@ -280,13 +284,13 @@ object McpHttpTransport {
 
         // If client explicitly requests SSE only (not JSON), return 405 (we don't support it)
         if (acceptsSse(acceptHeader)) {
-            log.info("[MCP] GET request from $remoteHost - returning 405 (SSE-only not supported)")
+            log.info("[MCP] GET request from $remoteAddress - returning 405 (SSE-only not supported)")
             call.respond(HttpStatusCode.MethodNotAllowed, "SSE notifications not supported")
             return
         }
 
         // For other accept types, return Not Acceptable
-        log.warn("[MCP] GET request from $remoteHost - unsupported Accept header: $acceptHeader")
+        log.warn("[MCP] GET request from $remoteAddress - unsupported Accept header")
         call.respond(HttpStatusCode.NotAcceptable, "Unsupported Accept header")
     }
 
@@ -318,7 +322,7 @@ object McpHttpTransport {
     private suspend fun handleDelete(call: ApplicationCall, server: McpServerCore) {
         val sessionId = call.request.header(SESSION_HEADER)
         if (sessionId != null) {
-            log.info("[MCP] Terminating session: $sessionId")
+            log.info("[MCP] Terminating session")
             server.sessionManager.removeSession(sessionId)
             call.respond(HttpStatusCode.NoContent)
         } else {

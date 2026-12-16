@@ -22,7 +22,7 @@ import java.nio.file.Path
 class StoragePaths(private val project: Project) {
 
     fun getMarkerFilePath(): Path? {
-        if (!Registry.`is`("mcp.steroid.idea.description.enabled", true)) {
+        if (!Registry.`is`("mcp.steroid.idea.description.enabled", false)) {
             return null
         }
 

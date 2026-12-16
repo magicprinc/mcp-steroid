@@ -291,6 +291,21 @@ val downloadSevenZipWindowsInstaller = tasks.register<Download>("downloadSevenZi
 val extractSevenZipResources = tasks.register("extractSevenZipResources") {
     description = "Stage 3 — extract the bundled 7-Zip Windows resources for consumers."
     group = "build setup"
+    if (providers.gradleProperty("mcp.sevenZip.dir").isPresent) {
+        // The Windows settings bootstrap already validated and staged the installed tuple.
+        require(isWindowsHost)
+        val bundle = rootProject.layout.buildDirectory.dir("local-7z/win-x64")
+        inputs.dir(bundle)
+        outputs.dir(sevenZipResourceDir)
+        doLast {
+            project.sync {
+                from(bundle) { into("7z/win-x64") }
+                from(bundle) { include("License.txt"); into("7z") }
+                into(sevenZipResourceDir)
+            }
+        }
+        return@register
+    }
     if (isWindowsHost) dependsOn(extractWindowsSevenZa) else dependsOn(extractUnixSevenZz)
     dependsOn(downloadSevenZipWindowsInstaller)
 

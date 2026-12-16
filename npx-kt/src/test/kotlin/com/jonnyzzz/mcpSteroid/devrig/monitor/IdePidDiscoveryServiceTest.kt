@@ -1,6 +1,9 @@
 /* Copyright 2025-2026 Eugene Petrenko (mcp@jonnyzzz.com); Copyright 2025-2026 JetBrains. Use of this source code is governed by the Apache 2.0 license. */
 package com.jonnyzzz.mcpSteroid.devrig.monitor
 
+import ch.qos.logback.classic.Logger
+import ch.qos.logback.classic.spi.ILoggingEvent
+import ch.qos.logback.core.read.ListAppender
 import com.jonnyzzz.mcpSteroid.IdeInfo
 import com.jonnyzzz.mcpSteroid.McpSteroidServerInfo
 import com.jonnyzzz.mcpSteroid.PidMarker
@@ -8,8 +11,10 @@ import com.jonnyzzz.mcpSteroid.PidMarkerJson
 import com.jonnyzzz.mcpSteroid.PluginInfo
 import com.jonnyzzz.mcpSteroid.devrig.testDevrigEndpoint
 import com.jonnyzzz.mcpSteroid.server.backendNameForMarker
+import org.junit.jupiter.api.DisplayName
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
+import org.slf4j.LoggerFactory
 import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.test.assertEquals
@@ -115,6 +120,40 @@ class IdePidDiscoveryServiceTest {
         val ides = service.stateSnapshot()
         assertEquals(1, ides.size, "expected only the valid marker, got: $ides")
         assertEquals(ourPid, ides.single().processId)
+    }
+
+    @Test
+    @DisplayName("A malformed live marker emits a warning without exposing its contents")
+    fun malformedMarkerWarning(@TempDir homeDir: Path) {
+        val marker = writeMarkerText(homeDir, ourPid, """{"schema":1,"authorization":"private-test-value","pid":""")
+        assertRejectedWithoutDisclosure(homeDir, marker.name)
+    }
+
+    @Test
+    @DisplayName("An invalid HTTP header in a readable marker is rejected before use without logging its value")
+    fun invalidMarkerHeader(@TempDir homeDir: Path) {
+        val valid = marker(ourPid, "http://localhost:64531/mcp")
+        val endpoint = requireNotNull(valid.devrigEndpoint).copy(
+            headers = mapOf("Authorization" to "Bearer private-test-value\n"),
+        )
+        val file = writeMarker(homeDir, valid.copy(devrigEndpoint = endpoint))
+        assertRejectedWithoutDisclosure(homeDir, file.name)
+    }
+
+    private fun assertRejectedWithoutDisclosure(homeDir: Path, fileName: String) {
+        val logger = LoggerFactory.getLogger(IdePidDiscoveryService::class.java) as Logger
+        val sink = ListAppender<ILoggingEvent>().apply { start() }
+        logger.addAppender(sink)
+        try {
+            assertTrue(service(homeDir).stateSnapshot().isEmpty())
+            val warning = sink.list.single { fileName in it.formattedMessage }
+            assertTrue("Skipping malformed marker" in warning.formattedMessage)
+            assertFalse("private-test-value" in warning.formattedMessage)
+            assertEquals(null, warning.throwableProxy)
+        } finally {
+            logger.detachAppender(sink)
+            sink.stop()
+        }
     }
 
     @Test

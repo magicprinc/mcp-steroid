@@ -156,7 +156,7 @@ class NpxBridgeService {
                 }
             )
         } catch (e: Exception) {
-            log.warn("Failed to stream bridge tool call '${request.name}'", e)
+            log.warn("Failed to stream bridge tool call: ${e.javaClass.simpleName}")
             heartbeatJob.cancel()
             closeSessionAndDrainProgress()
             emitEvent(

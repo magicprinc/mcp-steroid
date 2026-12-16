@@ -15,7 +15,7 @@ dependencies {
     // so the rendered dashboard is a single self-contained file with zero extra deps. There are NO
     // project() dependencies on purpose: this module compiles on its own and never drags in the IntelliJ
     // plugin side, so the report task stays fast and runnable on a bare CI agent.
-    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.9.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.13.0")
 
     testImplementation(kotlin("test"))
     testImplementation(platform("org.junit:junit-bom:6.1.3"))

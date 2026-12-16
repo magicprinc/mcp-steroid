@@ -26,7 +26,9 @@ val sevenZipVersion = "2301"
 val sevenZipBaseUrl = "https://www.7-zip.org/a"
 val layoutVersion = "v1"
 
-val cacheRoot: Path = Paths.get(gradle.gradleUserHomeDir.absolutePath)
+val installedSevenZip = providers.gradleProperty("mcp.sevenZip.dir").orNull?.let { Paths.get(it) }
+val cacheRoot: Path = if (installedSevenZip != null) rootDir.toPath().resolve("build/local-7z")
+else Paths.get(gradle.gradleUserHomeDir.absolutePath)
     .resolve("caches").resolve("mcp-steroid").resolve("7z-bundle-$layoutVersion")
 val winX64Dir: Path = cacheRoot.resolve("win-x64")
 val sevenZExe: Path = winX64Dir.resolve("7z.exe")
@@ -54,7 +56,16 @@ fun runProcess(workingDir: Path, vararg cmd: String) {
     }
 }
 
-if (!Files.isRegularFile(sevenZExe)) {
+if (installedSevenZip != null) {
+    Files.createDirectories(winX64Dir)
+    for (name in listOf("7z.exe", "7z.dll", "License.txt")) {
+        val source = installedSevenZip.resolve(name)
+        val target = winX64Dir.resolve(name)
+        if (!Files.isRegularFile(target) || Files.mismatch(source, target) != -1L) {
+            Files.copy(source, target, StandardCopyOption.REPLACE_EXISTING)
+        }
+    }
+} else if (!Files.isRegularFile(sevenZExe)) {
     println("[mcp-steroid:7z-bootstrap] materializing 7-Zip Windows binaries under $cacheRoot")
     Files.createDirectories(winX64Dir)
 

@@ -18,7 +18,7 @@ import org.junit.runners.Parameterized
  * Binary-side counterpart to [com.jonnyzzz.mcpSteroid.gradle.VerifyBundledKotlinxRuntimeTask]
  * (which forks a JVM and exercises the kotlinx APIs at runtime). This one
  * reads the IDE-bundled kotlinx jar manifests directly and asserts the
- * versions match the compile-time pins on 261/262 and the known newer runtime on 263.
+ * versions match the 263 compile-time pins and the known runtimes on 261/262.
  * The plugin relies on IDE-provided kotlinx libraries, so unexpected drift needs review.
  */
 @RunWith(Parameterized::class)
@@ -28,14 +28,18 @@ class KotlinxBundledVersionTest(
     companion object {
         @JvmStatic
         @Parameterized.Parameters(name = "{0}")
-        fun targets() = McpSteroidIdeTargets.verifierTargets
+        fun targets(): List<IdeTarget> {
+            val installed = System.getProperty("mcp.steroid.test.installedBuild")
+            val targets = McpSteroidIdeTargets.verifierTargets
+            return if (installed == null) targets else listOf(targets.single { it.version == installed })
+        }
     }
 
     @Test
     fun `bundled coroutines match the expected base version`() {
         val expected =
-            if (target.major == "263") {
-                "1.11.0"
+            if (target.major != "263") {
+                "1.10.2"
             } else {
                 requireProperty("mcp.steroid.test.expected.kotlinxCoroutinesVersion")
             }
@@ -49,8 +53,8 @@ class KotlinxBundledVersionTest(
     @Test
     fun `bundled serialization matches the expected version`() {
         val expected =
-            if (target.major == "263") {
-                "1.11.0"
+            if (target.major != "263") {
+                "1.9.0"
             } else {
                 requireProperty("mcp.steroid.test.expected.kotlinxSerializationVersion")
             }
@@ -67,6 +71,7 @@ class KotlinxBundledVersionTest(
         val build = File(home, "build.txt")
         if (build.isFile && build.readText().trim() == "IU-${target.version}") return home
 
+        check(System.getProperty("mcp.steroid.test.installedBuild") == null) { "Unexpected test host: $home" }
         val projectHome = requireProperty("mcp.steroid.test.projectHome")
         return resolveAndUnpackLocally(
             target = target,

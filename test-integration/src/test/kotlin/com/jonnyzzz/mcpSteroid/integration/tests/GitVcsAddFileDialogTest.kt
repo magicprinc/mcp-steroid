@@ -11,6 +11,7 @@ import com.jonnyzzz.mcpSteroid.integration.infra.waitForProjectReady
 import com.jonnyzzz.mcpSteroid.testHelper.process.assertExitCode
 import com.jonnyzzz.mcpSteroid.testHelper.process.assertOutputContains
 import com.jonnyzzz.mcpSteroid.testHelper.runWithCloseableStack
+import org.junit.jupiter.api.DisplayName
 import org.junit.jupiter.api.Assertions
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.Timeout
@@ -43,6 +44,7 @@ import java.util.concurrent.TimeUnit
 class GitVcsAddFileDialogTest {
 
     @Test
+    @DisplayName("Opted-in silencer keeps the Git add confirmation non-modal")
     @Timeout(value = 15, unit = TimeUnit.MINUTES)
     fun `creating new file via execute_code in git-tracked project does not show VCS add modal dialog`() = runWithCloseableStack { lifetime ->
 
@@ -59,6 +61,22 @@ class GitVcsAddFileDialogTest {
         val projectName = session.mcpSteroid.resolveProjectName()
         val projectPath = session.intellijDriver.getGuestProjectDir()
 
+        val enableSilencer = session.mcpSteroid.mcpExecuteCode(
+            code = """
+                import com.intellij.openapi.util.registry.Registry
+                import com.intellij.openapi.vcs.ProjectLevelVcsManager
+
+                println("VCS_SILENCER_DEFAULT=" + Registry.`is`("mcp.steroid.vcs.silence.enabled", false))
+                Registry.get("mcp.steroid.vcs.silence.enabled").setValue(true)
+                project.messageBus.syncPublisher(ProjectLevelVcsManager.VCS_CONFIGURATION_CHANGED).directoryMappingChanged()
+                println("VCS_SILENCER_ENABLED=" + Registry.`is`("mcp.steroid.vcs.silence.enabled"))
+            """.trimIndent(),
+            taskId = "vcs-add-dialog-opt-in",
+            reason = "Enable the explicitly requested VCS silencer in this isolated test project",
+            projectName = projectName,
+            modal = ModalMode.UNLEASHED,
+        )
+        enableSilencer.assertExitCode(0).assertOutputContains("VCS_SILENCER_DEFAULT=false", "VCS_SILENCER_ENABLED=true")
         console.writeStep("Wait for Git detection + a non-modal ADD confirmation (silencer flip or platform default)")
         // The real invariant is that the "Add to VCS?" modal will NOT fire — i.e. the ADD confirmation is
         // anything other than SHOW_CONFIRMATION (0). Both DO_ACTION_SILENTLY (1, the Git default in IDEA
@@ -106,6 +124,42 @@ class GitVcsAddFileDialogTest {
                     "ADD_CONFIRMATION=0 (SHOW_CONFIRMATION) would pop the Add-to-VCS modal. Last probe output:\n$lastProbeOut"
         }
 
+        val preferenceCheck = session.mcpSteroid.mcpExecuteCode(
+            code = """
+                import com.intellij.openapi.util.registry.Registry
+                import com.intellij.openapi.vcs.ProjectLevelVcsManager
+                import com.intellij.openapi.vcs.VcsConfiguration
+                import com.intellij.openapi.vcs.VcsShowConfirmationOption
+
+                val pm = ProjectLevelVcsManager.getInstance(project)
+                val vcs = pm.getAllActiveVcss().first { it.name.equals("Git", ignoreCase = true) }
+                val kinds = listOf(VcsConfiguration.StandardConfirmation.ADD, VcsConfiguration.StandardConfirmation.REMOVE)
+                val values = listOf(VcsShowConfirmationOption.Value.SHOW_CONFIRMATION,
+                    VcsShowConfirmationOption.Value.DO_ACTION_SILENTLY,
+                    VcsShowConfirmationOption.Value.DO_NOTHING_SILENTLY)
+                Registry.get("mcp.steroid.vcs.silence.enabled").setValue(false)
+                for (value in values) {
+                    kinds.forEach { pm.getStandardConfirmation(it, vcs).value = value }
+                    project.messageBus.syncPublisher(ProjectLevelVcsManager.VCS_CONFIGURATION_CHANGED).directoryMappingChanged()
+                    check(kinds.all { pm.getStandardConfirmation(it, vcs).value == value })
+                }
+                Registry.get("mcp.steroid.vcs.silence.enabled").setValue(true)
+                for (value in values.drop(1)) {
+                    kinds.forEach { pm.getStandardConfirmation(it, vcs).value = value }
+                    project.messageBus.syncPublisher(ProjectLevelVcsManager.VCS_CONFIGURATION_CHANGED).directoryMappingChanged()
+                    check(kinds.all { pm.getStandardConfirmation(it, vcs).value == value })
+                }
+                kinds.forEach { pm.getStandardConfirmation(it, vcs).value = VcsShowConfirmationOption.Value.SHOW_CONFIRMATION }
+                project.messageBus.syncPublisher(ProjectLevelVcsManager.VCS_CONFIGURATION_CHANGED).directoryMappingChanged()
+                check(kinds.all { pm.getStandardConfirmation(it, vcs).value == VcsShowConfirmationOption.Value.DO_NOTHING_SILENTLY })
+                println("VCS_PREFERENCES_VERIFIED=true")
+            """.trimIndent(),
+            taskId = "vcs-preferences",
+            reason = "Verify the explicit VCS preference on mapping changes",
+            projectName = projectName,
+            modal = ModalMode.UNLEASHED,
+        )
+        preferenceCheck.assertExitCode(0).assertOutputContains("VCS_PREFERENCES_VERIFIED=true")
         console.writeStep("Create a new unversioned file via findOrCreateChildData + VfsUtil.saveText")
         val createFile = session.mcpSteroid.mcpExecuteCode(
             code = """

@@ -90,7 +90,7 @@ class OcrCliSmokeTest {
             .redirectErrorStream(false)
         pb.environment()["JAVA_HOME"] = System.getProperty("java.home")
         // On Windows, add native/ to PATH so LoadLibrary() finds transitive DLL
-        // dependencies (libleptonica1850.dll, MSVC runtime) when loading libtesseract551.dll.
+        // dependencies (libleptonica1870.dll, MSVC runtime) when loading libtesseract555.dll.
         val nativeDir = installDir.resolve("native")
         if (Files.isDirectory(nativeDir)) {
             val path = pb.environment().getOrDefault("PATH", "")

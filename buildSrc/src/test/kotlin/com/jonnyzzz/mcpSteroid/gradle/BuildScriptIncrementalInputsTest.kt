@@ -11,7 +11,7 @@ import kotlin.test.fail
  *
  * These tests prevent two regressions caught in code review of the
  * "improvements-for-long-tests" branch:
- *  - npmBuild can go UP-TO-DATE while dist/index.js is stale because the
+ *  - pnpmBuild can go UP-TO-DATE while dist/index.js is stale because the
  *    lockfile / TS config aren't declared as inputs.
  *  - ocr-tesseract reuses old .traineddata files when tessdataVersion is bumped
  *    because the onlyIf predicate keys on file name, not the version URL.
@@ -23,23 +23,23 @@ class BuildScriptIncrementalInputsTest {
         ?: error("MCP Steroid project root was not found from the test working directory")
 
     @Test
-    fun `npmBuild declares package-lock_json as input`() {
+    fun `pnpmBuild declares pnpm-lock_yaml as input`() {
         val script = readScript("npx/build.gradle.kts")
         assertScriptContains(
             script,
-            Regex("""inputs\.file\(\s*projectDir\.resolve\(\s*"package-lock\.json"\s*\)\s*\)"""),
-            "npmBuild must declare package-lock.json as input — otherwise a lockfile change " +
+            Regex("""inputs\.file\(\s*projectDir\.resolve\(\s*"pnpm-lock\.yaml"\s*\)\s*\)"""),
+            "pnpmBuild must declare pnpm-lock.yaml as input — otherwise a lockfile change " +
                 "leaves the task UP-TO-DATE while dist/index.js is stale."
         )
     }
 
     @Test
-    fun `npmBuild declares tsconfig_json as input`() {
+    fun `pnpmBuild declares tsconfig_json as input`() {
         val script = readScript("npx/build.gradle.kts")
         assertScriptContains(
             script,
             Regex("""inputs\.file\(\s*projectDir\.resolve\(\s*"tsconfig\.json"\s*\)\s*\)"""),
-            "npmBuild must declare tsconfig.json as input — otherwise a TS config change " +
+            "pnpmBuild must declare tsconfig.json as input — otherwise a TS config change " +
                 "leaves the task UP-TO-DATE while dist/index.js is stale."
         )
     }

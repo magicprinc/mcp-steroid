@@ -1,31 +1,30 @@
-import com.github.gradle.node.npm.task.NpmTask
 import org.gradle.api.attributes.Usage
 import org.gradle.api.tasks.bundling.Zip
 import java.util.SortedSet
 
 plugins {
     base
-    id("com.github.node-gradle.node")
 }
 
-node {
-    download.set(true)
-    version.set("20.20.0")
+// Use the installed package manager. Gradle's pnpm setup task bootstraps it via npm.
+val pnpm = if (System.getProperty("os.name").startsWith("Windows")) "pnpm.cmd" else "pnpm"
+
+val pnpmInstall = tasks.register<Exec>("pnpmInstall") {
+    commandLine(pnpm, "install", "--frozen-lockfile", "--ignore-scripts")
+    inputs.files("package.json", "pnpm-lock.yaml")
+    outputs.dir("node_modules")
 }
 
 val packageVersion = version.toString()
 val preparePackageFiles = tasks.register("preparePackageFiles") {
     group = "devrig"
-    description = "Copy package.json and package-lock.json to build/package/ with patched version"
-    dependsOn(tasks.npmInstall)
+    description = "Stage package.json with the release version"
 
     val sourcePackageJson = projectDir.resolve("package.json")
-    val sourceLockJson = projectDir.resolve("package-lock.json")
     val outputDir = layout.buildDirectory.dir("package")
 
     inputs.property("projectVersion", packageVersion)
     inputs.file(sourcePackageJson)
-    inputs.file(sourceLockJson)
     outputs.dir(outputDir)
 
     doLast {
@@ -40,40 +39,31 @@ val preparePackageFiles = tasks.register("preparePackageFiles") {
                 """"version": "$packageVersion""""
             )
         )
-
-        // Patch package-lock.json version (appears in two places)
-        val lockJson = sourceLockJson.readText()
-        dir.resolve("package-lock.json").writeText(
-            lockJson.replace(
-                Regex(""""version"\s*:\s*"0\.0\.0-dev""""),
-                """"version": "$packageVersion""""
-            )
-        )
     }
 }
 
-val npmBuild = tasks.register<NpmTask>("npmBuild") {
+val pnpmBuild = tasks.register<Exec>("pnpmBuild") {
     group = "devrig"
-    npmCommand.set(listOf("run", "build"))
-    dependsOn(tasks.npmInstall)
+    dependsOn(pnpmInstall)
+    commandLine(pnpm, "run", "build")
     inputs.files(fileTree(projectDir.resolve("src")))
     inputs.file(projectDir.resolve("esbuild.config.mjs"))
     inputs.file(projectDir.resolve("package.json"))
-    inputs.file(projectDir.resolve("package-lock.json"))
+    inputs.file(projectDir.resolve("pnpm-lock.yaml"))
     inputs.file(projectDir.resolve("tsconfig.json"))
-    outputs.dir(projectDir.resolve("dist"))
+    outputs.file(projectDir.resolve("dist/index.js"))
 }
 
-val npmTest = tasks.register<NpmTask>("npmTest") {
-    group = "devrig"
-    npmCommand.set(listOf("run", "test"))
-    dependsOn(tasks.npmInstall)
+val pnpmTest = tasks.register<Exec>("pnpmTest") {
+    group = "verification"
+    dependsOn(pnpmBuild)
+    commandLine(pnpm, "run", "test:built")
 }
 
 val devrigNpmPackageZip = tasks.register<Zip>("devrigNpmPackageZip") {
     group = "devrig"
     description = "Build distributable devrig npm package for integration tests"
-    dependsOn(npmBuild, preparePackageFiles)
+    dependsOn(pnpmBuild, preparePackageFiles)
 
     archiveBaseName.set("devrig-npm")
     archiveVersion.set(project.version.toString())
@@ -81,13 +71,12 @@ val devrigNpmPackageZip = tasks.register<Zip>("devrigNpmPackageZip") {
 
     from(layout.buildDirectory.dir("package")) {
         include("package.json")
-        include("package-lock.json")
     }
     from(projectDir.resolve("dist")) {
         into("dist")
     }
     from(projectDir) {
-        include("LICENSE")
+        include("LICENSE", "pnpm-lock.yaml")
     }
 }
 
@@ -132,7 +121,7 @@ val verifyPackageFiles = tasks.register("verifyPackageFiles") {
         val expectedFiles = sortedSetOf(
             "LICENSE",
             "package.json",
-            "package-lock.json",
+            "pnpm-lock.yaml",
             "dist/index.js",
         ).toSortedSet()
 
@@ -164,6 +153,6 @@ devrigNpmPackageZip.configure {
 }
 
 tasks.named("check") {
-    dependsOn(npmTest)
+    dependsOn(pnpmTest)
     dependsOn(verifyPackageFiles)
 }

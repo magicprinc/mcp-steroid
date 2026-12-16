@@ -25,7 +25,7 @@ dependencies {
     implementation(project(":prompts"))
 
     // PostHog analytics
-    implementation("com.posthog:posthog-server:2.3.1")
+    implementation("com.posthog:posthog-server:${providers.gradleProperty("mcp.posthog.version").get()}")
     constraints {
         implementation("com.squareup.okhttp3:okhttp:5.5.1")
         implementation("com.squareup.okio:okio-jvm:3.18.2") {

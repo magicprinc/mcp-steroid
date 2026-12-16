@@ -18,7 +18,7 @@ import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.utils.io.ByteReadChannel
-import io.ktor.utils.io.readUTF8Line
+import io.ktor.utils.io.readLine
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
@@ -133,7 +133,7 @@ private suspend fun readNdjson(
     emit: suspend (line: String) -> Unit,
 ) {
     while (!channel.isClosedForRead) {
-        val line = channel.readUTF8Line() ?: break
+        val line = channel.readLine() ?: break
         if (line.isBlank()) continue
         emit(line)
     }

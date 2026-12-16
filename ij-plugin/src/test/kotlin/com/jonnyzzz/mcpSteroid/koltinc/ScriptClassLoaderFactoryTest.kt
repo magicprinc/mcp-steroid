@@ -55,6 +55,19 @@ class ScriptClassLoaderFactoryTest : BasePlatformTestCase() {
         assertEquals(javaClass.name, loaded.name)
     }
 
+    fun testScriptUsesTheSameJacksonTypesAsThePlugin() {
+        val factory = scriptClassLoaderFactory
+        val delegate = factory.newIdeDelegateLoaderForTests(factory.productionCandidateLoaders())
+        val types = listOf(
+            tools.jackson.core.json.JsonFactory::class.java,
+            tools.jackson.databind.json.JsonMapper::class.java,
+            com.fasterxml.jackson.annotation.JsonProperty::class.java,
+        )
+        for (type in types) {
+            assertSame(type.name, type, delegate.loadClass(type.name))
+        }
+    }
+
     fun testProductionCandidateLoadersIncludeContentModuleLoaders(): Unit = timeoutRunBlocking(30.seconds) {
         // Regression for https://github.com/jonnyzzz/mcp-steroid/issues/76.
         //

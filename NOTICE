@@ -19,3 +19,8 @@ The IntelliJ plugin bundles Jackson 3 core and databind with Jackson 2.x annotat
 published by FasterXML under the Apache License, Version 2.0.
 https://github.com/FasterXML/jackson
 License and attribution files are retained in the dependency JARs.
+
+The IntelliJ plugin bundles Apache Groovy core, JSON and XML 6.0.1.
+Copyright The Apache Software Foundation. Licensed under the Apache License, Version 2.0.
+https://groovy.apache.org/
+The original license and notices are included in each library's META-INF directory.

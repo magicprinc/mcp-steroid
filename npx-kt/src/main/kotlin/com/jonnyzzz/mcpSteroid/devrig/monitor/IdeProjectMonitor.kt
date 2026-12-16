@@ -68,7 +68,7 @@ class IdeProjectMonitorService(
             try {
                 collectProjectsImpl(ide)
             } catch (e: Throwable) {
-                log.info("Failed to connect to IDE at ${ide.rpcBaseUrl}. ${e.message}", e)
+                log.info("Failed to connect to IDE pid={}: {}", ide.processId, e.javaClass.simpleName)
                 null
             }
         } ?: listOf()

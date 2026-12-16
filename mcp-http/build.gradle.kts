@@ -23,7 +23,7 @@ dependencies {
     api(project(":mcp-core"))
 
     // Ktor server — the HTTP transport that speaks MCP Streamable HTTP
-    val ktorVersion = "3.4.3"
+    val ktorVersion = providers.gradleProperty("mcp.ktor.version").get()
     api("io.ktor:ktor-server-core:$ktorVersion")
     api("io.ktor:ktor-server-cio:$ktorVersion")
     api("io.ktor:ktor-server-sse:$ktorVersion")

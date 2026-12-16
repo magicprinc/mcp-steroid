@@ -23,7 +23,7 @@ import com.github.ajalt.clikt.parameters.types.choice
 import com.github.ajalt.clikt.parameters.types.double
 import com.github.ajalt.clikt.parameters.types.int
 import com.github.ajalt.clikt.parameters.types.restrictTo
-import com.github.ajalt.clikt.parsers.Invocation
+import com.github.ajalt.clikt.parsers.OptionInvocation
 import com.jonnyzzz.mcpSteroid.mcp.CliExtraOption
 import com.jonnyzzz.mcpSteroid.mcp.CliOptionType
 import com.jonnyzzz.mcpSteroid.mcp.CliToolSpec
@@ -354,7 +354,7 @@ private fun registerRequirednessChecks(
 private class ParseTimeCheckGroup(private val check: () -> Unit) : ParameterGroup {
     override val groupName: String? = null
     override val groupHelp: String? = null
-    override fun finalize(context: Context, invocationsByOption: Map<Option, List<Invocation>>) = check()
+    override fun finalize(context: Context, invocationsByOption: Map<Option, List<OptionInvocation>>) = check()
     override fun postValidate(context: Context) {}
 }
 

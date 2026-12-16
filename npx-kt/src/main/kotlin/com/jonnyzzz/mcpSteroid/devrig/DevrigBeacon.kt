@@ -26,24 +26,20 @@ class DevrigBeacon(
     private val homePaths: HomePaths,
     lifetime: CloseableStack,
 ) {
+    internal var posthogConfig = { PostHogConfig.builder("phc_IPtbjwwy9YIGg0YNHNxYBePijvTvHEcKAjohah6obYW").host("https://us.i.posthog.com") }
     private val log = logger<DevrigBeacon>()
 
     private val job = SupervisorJob().also { lifetime.registerCleanupAction { it.cancel() } }
     private val scope = CoroutineScope(CoroutineName("DevrigBeacon") + Dispatchers.IO + job)
 
-    private val posthog by lazy {
-        // Opt-out for unit tests (set in :npx-kt:test) so they never reach PostHog over the network.
-        if (System.getProperty("devrig.beacon.disabled") == "true") return@lazy null
+    private val posthogDelegate = lazy {
         try {
-            val config = PostHogConfig
-                .builder("phc_IPtbjwwy9YIGg0YNHNxYBePijvTvHEcKAjohah6obYW")
-                .host("https://us.i.posthog.com")
+            val config = posthogConfig()
                 .flushIntervalSeconds(15)
                 .flushAt(10)
                 .maxQueueSize(50)
                 .maxBatchSize(5)
                 .preloadFeatureFlags(false)
-                .remoteConfig(false)
                 .sendFeatureFlagEvent(false)
                 .build()
 
@@ -60,6 +56,9 @@ class DevrigBeacon(
             null
         }
     }
+
+    private val posthog by posthogDelegate
+    internal val isPosthogInitialized: Boolean get() = posthogDelegate.isInitialized()
 
     fun captureStarted(mode: String?) {
         mode ?: return
@@ -80,6 +79,7 @@ class DevrigBeacon(
     }
 
     fun capture(event: String, properties: Map<String, Any> = emptyMap()) {
+        if (System.getProperty("devrig.beacon.disabled") != "false") return
         try {
             val ph = posthog ?: return
 

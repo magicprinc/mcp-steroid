@@ -9,6 +9,17 @@ Set `DEVRIG_KOTLIN_LAUNCHER` to the Kotlin devrig executable and run:
 npx devrig --help
 ```
 
+## Build and test
+
+Use the installed pnpm 12.29.0 in this directory. The bundled launcher targets Node 18 or later.
+
+```sh
+pnpm install --frozen-lockfile --ignore-scripts
+pnpm test
+```
+
+The Gradle tasks `:npx:check` and `:npx:assemble` also verify the distribution ZIP.
+
 ## What devrig does
 
 devrig is a stateless stdio MCP server + CLI that discovers running

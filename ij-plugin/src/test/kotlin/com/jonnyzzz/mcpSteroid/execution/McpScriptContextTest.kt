@@ -6,10 +6,13 @@ import com.intellij.openapi.application.WriteAction
 import com.intellij.openapi.util.Disposer
 import com.intellij.openapi.vfs.VfsUtil
 import com.intellij.openapi.vfs.VirtualFile
+import com.intellij.openapi.vfs.newvfs.impl.VfsRootAccess
 import com.intellij.testFramework.common.timeoutRunBlocking
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
+import com.intellij.util.PathUtil
 import com.jonnyzzz.mcpSteroid.TestResultBuilder
 import com.jonnyzzz.mcpSteroid.storage.ExecutionId
+import groovy.lang.GroovyObject
 import java.nio.file.Paths
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineStart
@@ -198,6 +201,9 @@ class McpScriptContextTest : BasePlatformTestCase() {
         timeoutRunBlocking(30.seconds) {
             val (context, _) = createContext()
             val file = myFixture.configureByText("Ready.java", "class Ready {}").virtualFile
+            // The test classpath exposes the plugin's Groovy JAR to IDEA's bundled Groovy class finder.
+            val groovyJar = PathUtil.getJarPathForClass(GroovyObject::class.java)
+            VfsRootAccess.allowRootAccess(testRootDisposable, groovyJar)
             myFixture.doHighlighting()
             assertFalse(context.waitForEditorHighlighting(file, kotlin.time.Duration.ZERO))
             assertTrue(context.waitForEditorHighlighting(file, 5.seconds))

@@ -18,7 +18,7 @@ repositories {
     mavenCentral()
 }
 
-val ktorVersion = "3.4.3"
+val ktorVersion = providers.gradleProperty("mcp.ktor.version").get()
 
 // Resolvable: pulls :ij-plugin's `buildPlugin` archive through the "plugin-zip"
 // Usage attribute (same hook :test-integration uses). The distribution bundles
@@ -43,12 +43,12 @@ val sevenZipBinaries = configurations.create("sevenZipBinaries") {
 }
 
 dependencies {
-    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.9.0")
-    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.10.2")
-    implementation("com.github.ajalt.clikt:clikt:4.4.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.13.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0")
+    implementation("com.github.ajalt.clikt:clikt:5.2.1")
     implementation("io.ktor:ktor-client-core:$ktorVersion")
     implementation("io.ktor:ktor-client-cio:$ktorVersion")
-    implementation("com.posthog:posthog-server:2.3.1")
+    implementation("com.posthog:posthog-server:${providers.gradleProperty("mcp.posthog.version").get()}")
     implementation("org.apache.commons:commons-compress:1.28.0")
     implementation(project(":closeable-stack"))
     implementation(project(":ai-agents"))
@@ -93,7 +93,7 @@ dependencies {
     implementation("ch.qos.logback:logback-classic:1.6.8")
 
     testImplementation(kotlin("test"))
-    testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.10.2")
+    testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0")
     // Spin up an in-process Ktor server in monitor round-trip tests so the
     // monitor's HTTP client talks to a real socket. testImplementation only —
     // the production `devrig` binary stays a pure ktor-client.
@@ -574,42 +574,45 @@ val verifyBundledLibraries = tasks.register("verifyBundledLibraries") {
             "lib/prompts-api-$devrigVersion.jar",
 
             // Kotlin runtime.
-            "lib/kotlin-stdlib-2.3.20.jar",
-            "lib/kotlin-stdlib-jdk7-2.3.20.jar",
-            "lib/kotlin-stdlib-jdk8-2.3.20.jar",
-            "lib/kotlinx-coroutines-core-jvm-1.10.2.jar",
-            "lib/kotlinx-coroutines-slf4j-1.10.2.jar",
-            "lib/kotlinx-io-bytestring-jvm-0.8.2.jar",
-            "lib/kotlinx-io-core-jvm-0.8.2.jar",
-            "lib/kotlinx-serialization-core-jvm-1.9.0.jar",
-            "lib/kotlinx-serialization-json-jvm-1.9.0.jar",
+            "lib/kotlin-stdlib-2.4.21.jar",
+            "lib/kotlin-stdlib-jdk7-2.4.21.jar",
+            "lib/kotlin-stdlib-jdk8-2.4.21.jar",
+            "lib/kotlinx-coroutines-core-jvm-1.11.0.jar",
+            "lib/kotlinx-coroutines-slf4j-1.11.0.jar",
+            "lib/kotlinx-io-bytestring-jvm-0.9.3.jar",
+            "lib/kotlinx-io-core-jvm-0.9.3.jar",
+            "lib/kotlinx-serialization-core-jvm-1.13.0.jar",
+            "lib/kotlinx-serialization-json-jvm-1.13.0.jar",
 
             // CLI parsing (Clikt) and its terminal/help rendering transitives.
-            "lib/clikt-jvm.jar",
+            "lib/clikt-jvm-5.2.1.jar",
+            "lib/clikt-mordant-jvm-5.2.1.jar",
             "lib/colormath-jvm.jar",
-            "lib/fastutil-core-8.5.12.jar",
-            "lib/jna-5.14.0.jar",
-            "lib/markdown-jvm-0.7.0.jar",
-            "lib/mordant-jvm.jar",
+            "lib/jna-5.19.1.jar",
+            "lib/mordant-jvm-3.1.1.jar",
+            "lib/mordant-jvm-ffm-jvm-3.1.1.jar",
+            "lib/mordant-jvm-graal-ffi-jvm-3.1.1.jar",
+            "lib/mordant-jvm-jna-jvm-3.1.1.jar",
+            "lib/mordant-omnibus-jvm-3.1.1.jar",
 
             // Ktor client transitives (CIO engine).
-            "lib/ktor-client-cio-jvm-3.4.3.jar",
-            "lib/ktor-client-core-jvm-3.4.3.jar",
-            "lib/ktor-events-jvm-3.4.3.jar",
-            "lib/ktor-http-cio-jvm-3.4.3.jar",
-            "lib/ktor-http-jvm-3.4.3.jar",
-            "lib/ktor-io-jvm-3.4.3.jar",
-            "lib/ktor-network-jvm-3.4.3.jar",
-            "lib/ktor-network-tls-jvm-3.4.3.jar",
-            "lib/ktor-serialization-jvm-3.4.3.jar",
-            "lib/ktor-sse-jvm-3.4.3.jar",
-            "lib/ktor-utils-jvm-3.4.3.jar",
-            "lib/ktor-websocket-serialization-jvm-3.4.3.jar",
-            "lib/ktor-websockets-jvm-3.4.3.jar",
+            "lib/ktor-client-cio-jvm-3.6.2.jar",
+            "lib/ktor-client-core-jvm-3.6.2.jar",
+            "lib/ktor-events-jvm-3.6.2.jar",
+            "lib/ktor-http-cio-jvm-3.6.2.jar",
+            "lib/ktor-http-jvm-3.6.2.jar",
+            "lib/ktor-io-jvm-3.6.2.jar",
+            "lib/ktor-network-jvm-3.6.2.jar",
+            "lib/ktor-network-tls-jvm-3.6.2.jar",
+            "lib/ktor-serialization-jvm-3.6.2.jar",
+            "lib/ktor-sse-jvm-3.6.2.jar",
+            "lib/ktor-utils-jvm-3.6.2.jar",
+            "lib/ktor-websocket-serialization-jvm-3.6.2.jar",
+            "lib/ktor-websockets-jvm-3.6.2.jar",
 
             // Analytics + HTTP transitives.
-            "lib/posthog-6.6.2.jar",
-            "lib/posthog-server-2.3.1.jar",
+            "lib/posthog-7.4.1.jar",
+            "lib/posthog-server-2.30.0.jar",
             "lib/okhttp-jvm-5.5.1.jar",
             "lib/okio-jvm-3.18.2.jar",
             "lib/gson-2.10.1.jar",

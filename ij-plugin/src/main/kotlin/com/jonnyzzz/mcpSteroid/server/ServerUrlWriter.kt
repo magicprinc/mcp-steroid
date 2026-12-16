@@ -87,7 +87,7 @@ class ServerUrlWriter(
             intellijMcpServer = IntelliJMcpServerProbe.getInstanceOrNull()?.probe(),
         )
         val content = PidMarkerJson.encode(marker)
-        log.info("Writing MCP Steroid marker (pid=$pid)\n$content")
+        log.info("Writing MCP Steroid marker (pid=$pid)")
 
         try {
             Files.createDirectories(markerDir)
