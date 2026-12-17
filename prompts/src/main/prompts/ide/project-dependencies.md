@@ -9,6 +9,7 @@ import com.intellij.openapi.roots.OrderEntry
 
 // Configuration - modify these for your use case
 val maxEntries = 20
+val maxModules = 10
 
 
 val result = readAction {
@@ -16,7 +17,7 @@ val result = readAction {
     buildString {
         appendLine("Project Dependencies (${modules.size} modules)")
         appendLine()
-        modules.forEach { module ->
+        modules.take(maxModules).forEach { module ->
             appendLine("Module: ${module.name}")
             val entries = mutableListOf<OrderEntry>()
             ModuleRootManager.getInstance(module).orderEntries().forEach { entry ->
@@ -30,6 +31,9 @@ val result = readAction {
                 appendLine("  ... and ${entries.size - maxEntries} more")
             }
             appendLine()
+        }
+        if (modules.size > maxModules) {
+            appendLine("Truncated after $maxModules modules")
         }
     }
 }

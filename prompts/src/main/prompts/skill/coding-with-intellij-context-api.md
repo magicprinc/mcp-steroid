@@ -335,7 +335,7 @@ val file = findProjectFile("src/Main.kt") ?: error("File not found")
 
 // Open file in editor (required for daemon analysis)
 withContext(Dispatchers.EDT) {
-    FileEditorManager.getInstance(project).openFile(file, true)
+    FileEditorManager.getInstance(project).openFile(file, com.intellij.openapi.fileEditor.FileEditorOpenRequest.withFocus(true))
 }
 
 // Wait for editor highlighting to complete (default timeout: 30s)

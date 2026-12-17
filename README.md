@@ -128,17 +128,17 @@ devrig install plugin
 
 **Requirements**
 
-- A JetBrains IDE — IntelliJ IDEA, PyCharm, GoLand, WebStorm, Rider, CLion, or Android Studio.
+- This fork targets IntelliJ Platform 263. Local development uses IntelliJ IDEA Ultimate 2026.3.1.
 - A standard desktop IDE runs with a real display: the normal GUI on macOS/Windows, or under **Xvfb** (a virtual X display) on Linux/CI. Plain non-backend headless mode is unsupported (best-effort, see [#177](https://github.com/jonnyzzz/mcp-steroid/issues/177)); a frontendless Remote Development backend is supported. Backend product mode, not the presence of a client window or the raw AWT-headless flag alone, determines that distinction — see [Running devrig in CI](https://devrig.dev/docs/running-on-ci/).
 - An MCP-compatible AI agent (Claude Code, Codex, or Gemini).
 
-For a clean machine with no IDE running, an agent can discover the download catalog with `devrig backend download --json`, install IDEA Ultimate 2026.2, and call `steroid_open_project`. The managed IU-262 backend starts on demand as a frontendless Remote Development backend with MCP Steroid included; no separate start command or client window is required. Readiness is the project path plus Maven/Gradle import, not a screenshot. See the [devrig CLI guide](https://devrig.dev/docs/devrig/#frontendless-intellij-idea-ultimate-20262).
+Start a compatible IDE and open the project before using the local bridge. See [the private build guide](docs/private-bridge.md) for access rules and code review.
 
 **Faster plugin updates (optional):** add `https://devrig.dev/updatePlugins.xml` in **Settings > Plugins > Gear icon > Manage Plugin Repositories...**. Or install a ZIP from [GitHub Releases](https://github.com/jonnyzzz/mcp-steroid/releases) via **Install Plugin from Disk**.
 
 ### Verify the connection
 
-When the plugin starts, it writes the connection details to `.idea/mcp-steroid.md` in each open project. Ask your agent to list the open projects:
+Run `devrig list_projects --json` or ask your agent to list the open projects. The project file `.idea/mcp-steroid.md` is opt-in in this fork.
 
 ```bash
 claude -p "List all open projects using steroid_list_projects"
@@ -248,7 +248,8 @@ MCP Steroid can be configured via IntelliJ's Registry (`Help > Find Action > Reg
 | Registry Key | Default | Description |
 |--------------|---------|-------------|
 | `mcp.steroid.server.port` | 6315 | MCP server port (0 for auto-assign) |
-| `mcp.steroid.server.host` | 127.0.0.1 | Bind address (use 0.0.0.0 for Docker) |
+| `mcp.steroid.server.host` | 127.0.0.1 | Bind address. A Docker bridge also needs an allowed host and authentication. |
+| `mcp.steroid.idea.description.enabled` | false | Write `.idea/mcp-steroid.md` in projects |
 | `mcp.steroid.storage.path` | (empty) | Custom storage path (default: `~/.mcp-steroid/runs/`) |
 
 See the full [Configuration Documentation](https://devrig.dev/docs/configuration/) on the website.
@@ -258,7 +259,7 @@ See the full [Configuration Documentation](https://devrig.dev/docs/configuration
 ## Architecture
 
 - **Technology:** Kotlin on the JVM, running inside the IDE process
-- **HTTP Server:** Ktor 3.3.2 (Streamable HTTP + SSE)
+- **HTTP Server:** Ktor 3.6.2 (Streamable HTTP + SSE)
 - **Protocol:** Model Context Protocol (MCP)
 - **Default Port:** 6315
 - **OCR:** Tesseract 5.5.1

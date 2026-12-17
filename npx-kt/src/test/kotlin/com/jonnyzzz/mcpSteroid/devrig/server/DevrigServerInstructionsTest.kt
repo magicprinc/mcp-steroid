@@ -21,6 +21,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import org.junit.jupiter.api.DisplayName
 import org.junit.jupiter.api.io.TempDir
 
 /**
@@ -44,6 +45,7 @@ class DevrigServerInstructionsTest {
     }
 
     @Test
+    @DisplayName("Initialization explains setup for the supported IDE, catalog discovery and modal side effects")
     fun `the capability statement explains the autonomous clean-machine route`(
         @TempDir tempDir: Path,
     ) {
@@ -56,7 +58,10 @@ class DevrigServerInstructionsTest {
             "steroid_",
             "devrig backend download --json",
             "idea-ultimate",
-            "2026.2",
+            "2026.3",
+            "mcp-steroid://catalog",
+            "steroid_fetch_resource",
+            "smart_non_modal",
             "Remote Development",
             "no frontend",
             "starts the sole installed backend automatically",
@@ -87,6 +92,17 @@ class DevrigServerInstructionsTest {
             mentioned - advertised,
             "capability statement names tools devrig does not advertise (advertised: $advertised)",
         )
+    }
+
+    @Test
+    @DisplayName("Discovery keeps eight tools and sends the Kotlin manual only when requested")
+    fun compactListing(@TempDir tempDir: Path) {
+        val tools = runDevrigMcp(tempDir).tools
+        assertEquals(8, tools.size)
+        val guide = com.jonnyzzz.mcpSteroid.prompts.generated.skill.ExecuteCodeToolDescriptionPromptArticle()
+        val execute = tools.single { it.name == "steroid_execute_code" }
+        assertTrue(guide.uri in execute.description.orEmpty())
+        assertTrue(tools.none { "```kotlin" in it.description.orEmpty() })
     }
 
     private class DevrigMcpRun(val initializeResult: kotlinx.serialization.json.JsonObject, val tools: List<Tool>)

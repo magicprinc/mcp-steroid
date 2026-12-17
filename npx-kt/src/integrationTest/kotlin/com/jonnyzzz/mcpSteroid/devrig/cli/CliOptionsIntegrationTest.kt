@@ -9,6 +9,7 @@ import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeAll
+import org.junit.jupiter.api.DisplayName
 import org.junit.jupiter.api.Test
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
@@ -395,6 +396,21 @@ class CliOptionsIntegrationTest {
     }
 
     // -------------------------------- --debug -------------------------------
+
+    @Test
+    @DisplayName("The packaged CLI keeps a catalog query out of debug output and the process log")
+    fun privateCatalogQuery() {
+        val marker = "catalog-synthetic-d1-246"
+        val result = runLauncher("prompt", "--debug", "mcp-steroid://catalog/ide?q=$marker", "--project_name=fixture", "--help")
+        assertEquals(0, result.exitCode)
+        assertTrue("Usage:" in result.stdout)
+        assertTrue("Starting Devrig" in result.stderr)
+        assertTrue(marker !in result.stderr)
+        val pid = requireNotNull(Regex("""\[pid:(\d+)]""").find(result.stderr)).groupValues[1]
+        val log = shellInContainer("cat /home/agent/.mcp-steroid/logs/devrig-*-pid$pid.log")
+        assertTrue("Starting Devrig" in log)
+        assertTrue(marker !in log)
+    }
 
     @Test
     fun `--debug logs to stderr and gives this process its own pid-named log file`() {

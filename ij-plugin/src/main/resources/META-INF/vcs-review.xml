@@ -1,0 +1,9 @@
+<idea-plugin>
+    <actions>
+        <action id="McpSteroid.ExplainChange" class="com.jonnyzzz.mcpSteroid.review.ExplainChangeAction"
+                text="Explain Change from Local Review"
+                description="Show a verified explanation for the changed line under the caret">
+            <add-to-group group-id="Diff.EditorPopupMenu" anchor="last"/>
+        </action>
+    </actions>
+</idea-plugin>

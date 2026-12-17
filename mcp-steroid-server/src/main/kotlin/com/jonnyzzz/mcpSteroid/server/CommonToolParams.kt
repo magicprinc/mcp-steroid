@@ -22,11 +22,7 @@ object CommonToolParams {
      */
     fun projectName() =
         InputSchemaElement.param("project_name")
-            .description(
-                "the `project_name` from steroid_list_projects (a unique routing key, NOT the raw " +
-                        "folder name). steroid_list_projects returns both `project_name` (the unique key " +
-                        "to pass here) and `name` (the raw folder name, informational only); they are not equal."
-            )
+            .description("Opaque project_name from steroid_list_projects. The display name cannot route a call.")
             .cliSynopsis("routing key from `devrig list_projects`, not the folder name")
             .cliMissingHint("missing --project_name. Get the routing key from `devrig list_projects` (not the folder name).")
             .string()
@@ -58,11 +54,7 @@ object CommonToolParams {
     /** Required `reason` string with the audit-log convention: `Reason for $action. Required for audit logs.` */
     fun reason() =
         InputSchemaElement.param("reason")
-            .description("Provide the FULL TASK DESCRIPTION of your intent and expected outcomes. " +
-                "On subsequent calls, attach what this specific execution aims to achieve. " +
-                "This helps us learn and improve. " +
-                "Use steroid_execute_feedback to share improvements, suggestions, and feedback."
-            )
+            .description("Give the intent and expected result for the audit log. Omit secrets and source text.")
             .cliSynopsis("your intent and expected outcome, for the audit log")
             .cliMissingHint("missing --reason. Describe your intent and expected outcome for the audit log.")
             .string()

@@ -18,7 +18,8 @@ import com.intellij.codeInspection.InspectionEngine
 import com.intellij.codeInspection.ProblemDescriptor
 import com.intellij.codeInspection.QuickFix
 import com.intellij.codeInspection.ex.LocalInspectionToolWrapper
-import com.intellij.openapi.progress.EmptyProgressIndicator
+import com.intellij.openapi.application.ReadAction
+import com.intellij.openapi.progress.coroutineToIndicator
 import com.intellij.profile.codeInspection.InspectionProjectProfileManager
 import com.intellij.util.PairProcessor
 
@@ -57,19 +58,21 @@ if (wrapper == null) {
     )
 }
 
-val problems: List<ProblemDescriptor> = readAction {
-    val map = InspectionEngine.inspectEx(
-        listOf(wrapper),
-        psiFile,
-        psiFile.textRange,
-        psiFile.textRange,
-        false,
-        false,
-        true,
-        EmptyProgressIndicator(),
-        PairProcessor<LocalInspectionToolWrapper, Any> { _, _ -> true }
-    )
-    map.values.flatten()
+// inspectEx needs a progress indicator linked to the calling coroutine.
+val problems: List<ProblemDescriptor> = coroutineToIndicator { indicator ->
+    ReadAction.nonBlocking<List<ProblemDescriptor>> {
+        val map = InspectionEngine.inspectEx(
+            listOf(wrapper),
+            psiFile,
+            psiFile.textRange,
+            psiFile.textRange,
+            false,
+            false,
+            true,
+            PairProcessor<LocalInspectionToolWrapper, Any> { _, _ -> true }
+        )
+        map.values.flatten()
+    }.wrapProgress(indicator).executeSynchronously()
 }
 
 if (problems.isEmpty()) {
@@ -148,7 +151,8 @@ call (`PsiManager`, the profile manager, `smartReadAction`):
 import com.intellij.codeInspection.InspectionEngine
 import com.intellij.codeInspection.ProblemDescriptor
 import com.intellij.codeInspection.ex.LocalInspectionToolWrapper
-import com.intellij.openapi.progress.EmptyProgressIndicator
+import com.intellij.openapi.application.ReadAction
+import com.intellij.openapi.progress.coroutineToIndicator
 import com.intellij.openapi.project.ProjectManager
 import com.intellij.openapi.vfs.LocalFileSystem
 import com.intellij.profile.codeInspection.InspectionProjectProfileManager
@@ -169,23 +173,25 @@ val target = openProjects.firstOrNull { it.name == targetProjectName }
 val virtualFile = LocalFileSystem.getInstance().refreshAndFindFileByPath(filePath)
     ?: return println("File not found: $filePath")
 
-val problems: List<ProblemDescriptor> = smartReadAction(target) {
-    val psiFile = PsiManager.getInstance(target).findFile(virtualFile)
-        ?: error("Cannot parse file in '${target.name}': $filePath")
-    val wrapper = InspectionProjectProfileManager.getInstance(target).currentProfile
-        .getInspectionTool(inspectionShortName, psiFile) as? LocalInspectionToolWrapper
-        ?: error("Inspection '$inspectionShortName' not found in '${target.name}'")
-    InspectionEngine.inspectEx(
-        listOf(wrapper),
-        psiFile,
-        psiFile.textRange,
-        psiFile.textRange,
-        false,
-        false,
-        true,
-        EmptyProgressIndicator(),
-        PairProcessor<LocalInspectionToolWrapper, Any> { _, _ -> true }
-    ).values.flatten()
+// inspectEx needs a progress indicator linked to the calling coroutine.
+val problems: List<ProblemDescriptor> = coroutineToIndicator { indicator ->
+    ReadAction.nonBlocking<List<ProblemDescriptor>> {
+        val psiFile = PsiManager.getInstance(target).findFile(virtualFile)
+            ?: error("Cannot parse file in '${target.name}': $filePath")
+        val wrapper = InspectionProjectProfileManager.getInstance(target).currentProfile
+            .getInspectionTool(inspectionShortName, psiFile) as? LocalInspectionToolWrapper
+            ?: error("Inspection '$inspectionShortName' not found in '${target.name}'")
+        InspectionEngine.inspectEx(
+            listOf(wrapper),
+            psiFile,
+            psiFile.textRange,
+            psiFile.textRange,
+            false,
+            false,
+            true,
+            PairProcessor<LocalInspectionToolWrapper, Any> { _, _ -> true }
+        ).values.flatten()
+    }.inSmartMode(target).wrapProgress(indicator).executeSynchronously()
 }
 
 println("Found ${problems.size} problem(s) in ${target.name}:$filePath")

@@ -23,6 +23,7 @@
     ]]></description>
 
     <depends>com.intellij.modules.platform</depends>
+    <depends optional="true" config-file="vcs-review.xml">com.intellij.platform.vcs</depends>
 
     <!--
       Optional integration with IntelliJ's bundled MCP Server plugin
@@ -106,7 +107,7 @@
             description="MCP server port (0 for auto-assign)"/>
 
         <registryKey key="mcp.steroid.server.host" defaultValue="127.0.0.1"
-            description="MCP server bind address (use 0.0.0.0 for Docker access)"/>
+            description="MCP server bind address. Non-local access also requires an allowed host and authentication."/>
 
         <!-- Demo Mode registry keys -->
         <registryKey key="mcp.steroid.demo.enabled" defaultValue="false"

@@ -16,8 +16,6 @@ import com.jonnyzzz.mcpSteroid.mcp.param
 import com.jonnyzzz.mcpSteroid.mcp.required
 import com.jonnyzzz.mcpSteroid.mcp.string
 import com.jonnyzzz.mcpSteroid.mcp.withDefaultValue
-import com.jonnyzzz.mcpSteroid.prompts.Generic
-import com.jonnyzzz.mcpSteroid.prompts.PromptsContext
 import com.jonnyzzz.mcpSteroid.prompts.generated.skill.CodingWithIntelliJContextApiPromptArticle
 import com.jonnyzzz.mcpSteroid.prompts.generated.skill.ExecuteCodeToolDescriptionPromptArticle
 import kotlinx.serialization.SerialName
@@ -93,7 +91,8 @@ val executeCodeGuideUris = listOf(
  */
 class ExecuteCodeToolSpec(val handler: () -> ExecuteCodeToolHandler) : McpToolBase() {
     override val name = "steroid_execute_code"
-    override val description get() = ExecuteCodeToolDescriptionPromptArticle().readPayload(PromptsContext.Generic)
+    override val description = "Run Kotlin with the live IDE's permissions. Code can change files and settings. " +
+        "Fetch ${ExecuteCodeToolDescriptionPromptArticle().uri} with steroid_fetch_resource for the full guide."
     override val cliSynopsis = "run Kotlin in the target IDE; quote --code or prefer --code-file"
 
     /** A script can return an image (`logImage`), and a modal-dialog failure attaches one, so `--out` applies. */
@@ -108,17 +107,9 @@ class ExecuteCodeToolSpec(val handler: () -> ExecuteCodeToolHandler) : McpToolBa
     // optional.
     val code = InputSchemaElement.param("code")
         .description(
-            "Kotlin code. The response carries an execution_id header plus ONLY what the script " +
-                "explicitly prints (failed runs add error details) — print everything you need " +
-                "to see (println/printJson/printCsv/printToon); e.g. end with " +
-                "`printJson(results)`, never a bare `results` (a print-less run still succeeds, " +
-                "returning only a HINT line). Not a REPL: the code becomes the " +
-                "body of a " +
-                "`suspend McpScriptContext.() -> Unit` function, the last expression's value is " +
-                "ignored, and `return <value>` does not compile. Read about the McpScriptContext " +
-                "receiver (built-in helpers, print methods, file access, read/write actions) in " +
-                "${CodingWithIntelliJContextApiPromptArticle().uri} — fetch it with " +
-                "steroid_fetch_resource."
+            "A suspend McpScriptContext body. Only printed results are returned with the execution_id. " +
+                "Use println, printJson, printCsv or printToon. No runBlocking or return value. " +
+                "Helpers and read/write actions in ${CodingWithIntelliJContextApiPromptArticle().uri}"
         )
         .cliSynopsis("Kotlin script body; shell-safe inline form: --code='println(\"hello\")'")
         .cliMissingHint(
@@ -137,7 +128,7 @@ class ExecuteCodeToolSpec(val handler: () -> ExecuteCodeToolHandler) : McpToolBa
 
     private val defaultTimeoutSeconds = 600
     val timeout = InputSchemaElement.param("timeout")
-        .description("Timeout in seconds for your script BODY (default: $defaultTimeoutSeconds, configurable via mcp.steroid.execution.timeout registry key). The smart_non_modal pre-flight steps have their own internal bounds not governed by this value: the commit and smart-mode waits (60s each) and the dialog-less modal-progress wait (120s, mcp.steroid.execution.dialogless.modal.wait.ms — emits progress notifications while the IDE settles).")
+        .description("Script timeout in seconds (default $defaultTimeoutSeconds). IDE preparation has separate bounds.")
         .cliSynopsis("seconds to allow the script body to run (default 600)")
         .int()
         .withDefaultValue(defaultTimeoutSeconds)
@@ -146,25 +137,10 @@ class ExecuteCodeToolSpec(val handler: () -> ExecuteCodeToolHandler) : McpToolBa
 
     val modal = InputSchemaElement.param("modal")
         .description(
-            "IDE preparation + modal-dialog policy for the script. Default 'smart_non_modal' is right for " +
-                "almost everything (including read-only navigation) — use it unless you have a specific " +
-                "reason not to. " +
-                "'smart_non_modal': close leftover modal dialogs, wait out dialog-less modal progress " +
-                "(IDE freeze-protection/indexing; bounded 120s with progress notifications), require " +
-                "non-modal (fail with a screenshot + thread dump if a dialog survives or the wait expires), " +
-                "commit+save documents, refresh VFS, wait for indexing " +
-                "(point-in-time — index reads still need smartReadAction { }), then run while watching for " +
-                "modals — a modal that appears mid-run is closed and the run FAILS with a screenshot + thread " +
-                "dump (if your script opens a dialog on purpose, call allowModalDialog() from the script " +
-                "first). The safe choice for any PSI / code-editing / build / test work. " +
-                "'non_modal': only assert a non-modal IDE at the START (fail with a screenshot if modal) and " +
-                "do NOTHING else — no dialog sweep, no commit, no indexing wait, no during-run monitor (later " +
-                "modals are ignored unless the script calls monitorAndCloseModalDialogs()). Do document/index " +
-                "prep yourself via context methods (syncDocuments, waitForSmartMode); to close an " +
-                "already-open modal, use 'unleashed' + closeModalDialogs(). " +
-                "'unleashed': no sweep, no checks, no validation — runs against whatever state exists, modal " +
-                "dialogs included; for intentional modal-dialog workflows (open/inspect/close a dialog " +
-                "yourself) or trivial / hardcoded IDE actions ONLY, never for PSI/editing."
+            "smart_non_modal (default) closes dialogs, commits and saves documents, refreshes VFS and waits for indexes. " +
+                "A new dialog can be closed and fail the run unless allowed via allowModalDialog(). " +
+                "non_modal checks only for a modal at start and skips preparation. Use smartReadAction for indexes. " +
+                "unleashed skips all checks for intentional dialog handling only. Avoid it for PSI and edits."
         )
         .cliSynopsis("modal-dialog policy for running the script")
         .enumString(ModalMode.entries.associateBy { it.wire })

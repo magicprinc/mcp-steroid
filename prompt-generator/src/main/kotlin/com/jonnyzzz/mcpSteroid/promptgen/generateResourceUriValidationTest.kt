@@ -33,10 +33,11 @@ fun PromptGenerationContext.generateResourceUriValidationTest(
         .addAnnotation(junitTestAnnotation)
         .returns(Unit::class)
         .addCode(buildCodeBlock {
-            // Collect all known URIs from ResourcesIndex
-            addStatement("val knownUris = mutableSetOf<String>()")
+            // The resource fetcher also serves the catalog and its generated group pages.
+            addStatement("val knownUris = mutableSetOf(%T.CATALOG_URI)", resourcesIndexClass)
             addStatement("val index = %T()", resourcesIndexClass)
-            controlFlow("for ((_, folderIndex) in index.roots)") {
+            controlFlow("for ((group, folderIndex) in index.roots)") {
+                addStatement("knownUris.add(%T.CATALOG_URI + %S + group.ifEmpty { %S })", resourcesIndexClass, "/", "root")
                 controlFlow("for ((_, article) in folderIndex.articles)") {
                     addStatement("knownUris.add(article.uri)")
                 }

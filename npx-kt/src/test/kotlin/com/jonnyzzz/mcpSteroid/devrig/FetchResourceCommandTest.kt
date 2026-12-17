@@ -3,6 +3,7 @@ package com.jonnyzzz.mcpSteroid.devrig
 
 import kotlinx.serialization.json.JsonPrimitive
 import kotlin.test.assertEquals
+import org.junit.jupiter.api.DisplayName
 import org.junit.jupiter.api.Test
 
 /**
@@ -12,6 +13,17 @@ import org.junit.jupiter.api.Test
  * survive the presentation change without creating a second command implementation.
  */
 class FetchResourceCommandTest {
+
+    @Test
+    @DisplayName("The prompt alias preserves encoded catalog terms, page and target project")
+    fun catalogPage() {
+        val uri = "mcp-steroid://catalog/ide?q=type%20hierarchy&page=2"
+        val command = parseDevrigCommand(arrayOf("prompt", uri, "--project_name=selected"))
+        val run = requireNotNull(command.generatedTool)
+        assertEquals("steroid_fetch_resource", run.toolName)
+        assertEquals(JsonPrimitive("selected"), run.arguments["project_name"])
+        assertEquals(JsonPrimitive(uri), run.arguments["uri"])
+    }
 
     @Test
     fun `devrig prompt uri parses as a bare positional to fetch_resource`() {

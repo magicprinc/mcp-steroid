@@ -63,10 +63,9 @@ fun configureLoggingSystemProperties(rawArgs: Array<String>) {
  * truth for logging verbosity; `DevrigCliInvocation.debug` records the same request for the parser's own
  * consumers.
  */
-fun configureLoggingAndLogStarted(homePaths: HomePaths, rawArgs: List<String>) {
+fun configureLoggingAndLogStarted(homePaths: HomePaths) {
     val log = logger<DevrigLog>()
     val pid = ProcessHandle.current().pid()
-    // homePaths.home, not homePaths: the class has no toString(), so the line used to record
-    // "HomePaths@1b8a29df" where the operator needs the actual directory.
-    log.info("Starting Devrig ${DevrigVersionMetadata.getDevrigVersion()} (pid=$pid) with home: ${homePaths.home} and args: ${rawArgs.joinToString(" ")}")
+    // Command arguments can include source text or a private catalog query.
+    log.info("Starting Devrig ${DevrigVersionMetadata.getDevrigVersion()} (pid=$pid) with home: ${homePaths.home}")
 }

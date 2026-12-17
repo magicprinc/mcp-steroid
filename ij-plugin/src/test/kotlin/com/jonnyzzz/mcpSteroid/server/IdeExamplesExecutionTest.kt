@@ -4,22 +4,29 @@ package com.jonnyzzz.mcpSteroid.server
 import com.intellij.codeInspection.redundantCast.RedundantCastInspection
 import com.intellij.openapi.application.WriteAction
 import com.intellij.openapi.application.readAction
+import com.intellij.openapi.command.WriteCommandAction
 import com.intellij.openapi.components.service
 import com.intellij.openapi.fileEditor.FileDocumentManager
 import com.intellij.openapi.vfs.LocalFileSystem
 import com.intellij.openapi.vfs.VfsUtil
 import com.intellij.openapi.vfs.VirtualFile
+import com.intellij.openapi.vfs.newvfs.impl.VfsRootAccess
 import com.intellij.psi.PsiClass
+import com.intellij.psi.PsiDocumentManager
 import com.intellij.psi.PsiJavaFile
 import com.intellij.psi.PsiManager
 import com.intellij.psi.PsiMethod
+import com.intellij.testFramework.DumbModeTestUtils
 import com.intellij.testFramework.PsiTestUtil
 import com.intellij.testFramework.common.timeoutRunBlocking
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
+import com.intellij.util.PathUtil
+import groovy.lang.GroovyObject
 import com.jonnyzzz.mcpSteroid.execution.ExecutionManager
 import com.jonnyzzz.mcpSteroid.mcp.ContentItem
 import com.jonnyzzz.mcpSteroid.mcp.ToolCallResult
 import com.jonnyzzz.mcpSteroid.prompts.generated.ide.IdeIndex
+import com.jonnyzzz.mcpSteroid.prompts.generated.lsp.LspIndex
 import com.jonnyzzz.mcpSteroid.setSystemPropertyForTest
 import com.jonnyzzz.mcpSteroid.testExecParams
 import kotlinx.coroutines.Dispatchers
@@ -54,6 +61,8 @@ class IdeExamplesExecutionTest : BasePlatformTestCase() {
 
     override fun setUp() {
         super.setUp()
+        // The first Java PSI lookup can reach our Groovy JAR through IDEA's bundled class finder.
+        VfsRootAccess.allowRootAccess(testRootDisposable, PathUtil.getJarPathForClass(GroovyObject::class.java))
 
         val basePath = project.basePath ?: error("Project base path is not available")
         val srcVf = WriteAction.computeAndWait<VirtualFile, RuntimeException> {
@@ -775,6 +784,135 @@ class IdeExamplesExecutionTest : BasePlatformTestCase() {
         val output = getTextContent(result)
         assertTrue(output.contains("BaseTypeImplA"))
         assertTrue(output.contains("BaseTypeImplB"))
+    }
+
+    fun testDiscoveredTypeHierarchyListsBothProjectImplementations(): Unit = timeoutRunBlocking(60.seconds) {
+        val raw = index.typeHierarchyMd.ktBlock000.readPrompt()
+        val code = configureExample(raw, classFqn = "sample.BaseType")
+        val result = executeExample("type-hierarchy", code)
+        assertExampleResult(result, "Subtypes in project scope")
+        val output = getTextContent(result)
+        assertTrue(output.contains("sample.BaseTypeImplA"))
+        assertTrue(output.contains("sample.BaseTypeImplB"))
+        assertTrue(output.contains("Raw subtype search: total=2,"))
+    }
+
+    fun testEditorExplanationRejectsMissingEditor(): Unit = timeoutRunBlocking(60.seconds) {
+        val result = executeExample("explain-no-editor", index.explainEditorSelectionMd.ktBlock000.readPrompt())
+        assertTrue("Missing editor must be a tool error", result.isError)
+        assertTrue(getTextContent(result).contains("No selected text editor"))
+    }
+
+    fun testDiffExplanationRejectsMissingFocus(): Unit = timeoutRunBlocking(60.seconds) {
+        val result = executeExample("explain-no-focus", index.explainDiffChangeMd.ktBlock000.readPrompt())
+        assertTrue("Missing focus must be a tool error", result.isError)
+        assertTrue(getTextContent(result).contains("Focus the diff editor"))
+    }
+
+    fun testIndexingIsDistinctFromAnEmptyCallerSearch(): Unit = timeoutRunBlocking(90.seconds) {
+        val sample = "package sample; class Isolated { void unusedMethod() {} }"
+        val path = writeSampleFile("src/sample/Isolated.java", sample)
+        val pos = lineColumnFor(sample, "unusedMethod")
+        val code = configureExample(index.callHierarchyMd.ktBlock000.readPrompt(), filePath = path,
+            line = pos.line, column = pos.column)
+        val task = DumbModeTestUtils.startEternalDumbModeTask(project)
+        try {
+            val result = executeExample("indexing-callers", code)
+            assertExampleResult(result, "Indexing. Try again")
+            assertFalse(getTextContent(result).contains("No callers found"))
+        } finally {
+            DumbModeTestUtils.endEternalDumbModeTaskAndWaitForSmartMode(project, task)
+        }
+        assertExampleResult(executeExample("empty-callers", code), "No callers found for unusedMethod")
+    }
+
+    fun testCallerSearchFindsTheTestAndReportsTruncation(): Unit = timeoutRunBlocking(90.seconds) {
+        val sample = """
+            package sample;
+            public class SumTest {
+                public void testSum() { new RefactorSample().add(3, 4); }
+            }
+        """.trimIndent()
+        val path = writeSampleFile("src/sample/SumTest.java", sample)
+        val raw = index.callHierarchyMd.ktBlock000.readPrompt()
+        suspend fun callers(limit: Int): String {
+            val pos = refactorPositions.callHierarchy
+            val code = configureExample(raw, filePath = refactorSamplePath, line = pos.line,
+                column = pos.column, maxResults = limit)
+            val result = executeExample("callers-$limit", code)
+            assertExampleResult(result, "Callers of add")
+            return getTextContent(result)
+        }
+        val both = callers(2)
+        assertTrue(both, both.contains("testSum - $path:3"))
+        assertTrue(both, both.contains("useAdd"))
+        assertFalse(both.contains("Truncated"))
+        val page = callers(1)
+        assertTrue(page, page.contains("Truncated after 1 references"))
+        assertTrue(page, page.contains("testSum") xor page.contains("useAdd"))
+        assertEquals(sample, readAction { VfsUtil.loadText(requireNotNull(LocalFileSystem.getInstance().findFileByPath(path))) })
+    }
+
+    fun testCommentInsideQualifiedCallDoesNotSelectTheMethod(): Unit = timeoutRunBlocking(90.seconds) {
+        val source = "package sample; class Calls { int read() { return new RefactorSample()./*INSIDE*/add(1, 2); } }"
+        val path = writeSampleFile("src/sample/Calls.java", source)
+        val position = lineColumnFor(source, "INSIDE")
+        val callers = index.callHierarchyMd
+        val examples = listOf(
+            LspIndex().goToDefinitionMd.ktBlock000 to "No definition found",
+            callers.ktBlock000 to "No declaration or reference",
+            callers.ktBlock001 to "No method found",
+        )
+        for ((n, example) in examples.withIndex()) {
+            val (block, expected) = example
+            val code = configureExample(block.readPrompt(), filePath = path, line = position.line, column = position.column)
+            assertExampleResult(executeExample("comment-in-call-$n", code), expected)
+        }
+    }
+
+    fun testSavedCallerRejectsUnsavedDeclarationInAnotherFile(): Unit = timeoutRunBlocking(90.seconds) {
+        val source = "package sample; class Calls { int read() { return new RefactorSample().repeatSum(1, 2); } }"
+        val path = writeSampleFile("src/sample/Calls.java", source)
+        val position = lineColumnFor(source, "repeatSum")
+        val files = FileDocumentManager.getInstance()
+        val document = readAction {
+            val file = requireNotNull(LocalFileSystem.getInstance().findFileByPath(refactorSamplePath))
+            requireNotNull(files.getDocument(file))
+        }
+        WriteCommandAction.writeCommandAction(project).run<RuntimeException> {
+            document.insertString(0, "// Unsaved edit shifts the declaration\n")
+            PsiDocumentManager.getInstance(project).commitDocument(document)
+        }
+        try {
+            assertTrue(files.isDocumentUnsaved(document))
+            val callers = index.callHierarchyMd
+            for ((n, block) in listOf(callers.ktBlock000, callers.ktBlock001).withIndex()) {
+                val code = configureExample(block.readPrompt(), filePath = path, line = position.line, column = position.column)
+                assertExampleResult(executeExample("unsaved-target-$n", code), "Definition document changed")
+            }
+            assertTrue(files.isDocumentUnsaved(document))
+        } finally {
+            WriteAction.runAndWait<RuntimeException> { files.reloadFromDisk(document) }
+        }
+    }
+
+    fun testUnresolvedUsageDoesNotReturnCallersOfTheEnclosingMethod(): Unit = timeoutRunBlocking(90.seconds) {
+        val source = """
+            package sample;
+            class Unresolved {
+                void wrapper() { missing(); }
+                void unrelatedCaller() { wrapper(); }
+            }
+        """.trimIndent()
+        val path = writeSampleFile("src/sample/Unresolved.java", source)
+        val position = lineColumnFor(source, "missing")
+        val guide = index.callHierarchyMd
+        for ((n, block) in listOf(guide.ktBlock000, guide.ktBlock001).withIndex()) {
+            val code = configureExample(block.readPrompt(), filePath = path, line = position.line, column = position.column)
+            val result = executeExample("unresolved-$n", code)
+            assertExampleResult(result, "Unresolved reference")
+            assertFalse(getTextContent(result).contains("unrelatedCaller"))
+        }
     }
 
     fun testCallHierarchyExampleExecutes(): Unit = timeoutRunBlocking(60.seconds) {

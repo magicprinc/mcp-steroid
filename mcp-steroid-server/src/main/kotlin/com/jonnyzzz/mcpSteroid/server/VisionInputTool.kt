@@ -23,28 +23,9 @@ import kotlinx.serialization.Transient
 class VisionInputToolSpec(val handler: () -> VisionInputToolHandler) : McpToolBase() {
     override val name = "steroid_input"
 
-    override val description = """
-        Send input events (keyboard + mouse) to the IDE using a sequence string.
-
-        HEAVY ENDPOINT: Intended for debugging only. Prefer steroid_execute_code for regular automation.
-
-        Sequence format (comma-separated or newline-separated steps; commas optional with newlines):
-        - stick:ALT           (hold a key until the end)
-        - delay:400           (milliseconds)
-        - press:CTRL+P        (press key with modifiers)
-        - type:hello          (type text; commas are allowed unless they look like a new step)
-        - click:CTRL+Left@120,200        (click with modifiers at screenshot coords)
-        - click:Right@screen:400,300     (click at screen coords)
-
-        Comma separators are detected by ", <step>:" patterns, so avoid typing ", delay:" etc.
-        Trailing commas before a newline are ignored.
-        Use "#" for comments until the end of the line.
-
-        All keys are released at the end of the sequence.
-
-        The input is delivered to the window identified by window_id (from steroid_list_windows) and the focus is forced to that window.
-        Click coordinates with the screenshot target (e.g. @120,200) are interpreted relative to the window as reported by steroid_list_windows / steroid_take_screenshot.
-    """.trimIndent()
+    override val description = "Send keyboard or mouse input and force focus to window_id. Prefer IDE APIs. Separate steps by newlines or commas. Use " +
+        "stick:ALT, press:CTRL+P, delay:400, type:text or click:Left@120,200 in logical screenshot pixels. Keys release at the " +
+        "end. Avoid secrets."
     override val cliSynopsis = "send keyboard/mouse input to the IDE"
 
     val projectName = CommonToolParams.projectName().registerToSchema()

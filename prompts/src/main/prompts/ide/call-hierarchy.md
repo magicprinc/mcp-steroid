@@ -1,6 +1,6 @@
 IDE: Call Hierarchy (Find Callers)
 
-Find every call site of the function or method at a position via ReferencesSearch — the platform core of Call Hierarchy; the same recipe works in every JetBrains IDE.
+Find references and enclosing callers at a source position. Stop after the first page and identify truncated results.
 
 Finding callers is platform-level: resolve the PSI element at a position, then walk
 `ReferencesSearch.search(element)` — it is language-agnostic and returns the references for
@@ -20,6 +20,10 @@ val maxResults = 20
 
 
 val result = readAction {
+    require(maxResults in 1..100)
+    if (com.intellij.openapi.project.DumbService.isDumb(project)) {
+        return@readAction "Indexing. Try again when smart mode is available."
+    }
     val virtualFile = findFile(filePath)
         ?: return@readAction "File not found: $filePath"
     val psiFile = PsiManager.getInstance(project).findFile(virtualFile)
@@ -27,32 +31,60 @@ val result = readAction {
     val document = FileDocumentManager.getInstance().getDocument(virtualFile)
         ?: return@readAction "Cannot get document for: $filePath"
 
+    if (FileDocumentManager.getInstance().isDocumentUnsaved(document) ||
+        !PsiDocumentManager.getInstance(project).isCommitted(document)) {
+        return@readAction "Document changed. Wait for PSI or ask the user to save."
+    }
+    if (line !in 1..document.lineCount || column < 1 ||
+        column > document.getLineEndOffset(line - 1) - document.getLineStartOffset(line - 1)) {
+        return@readAction "Invalid position ($line:$column)"
+    }
     val offset = document.getLineStartOffset(line - 1) + (column - 1)
     val element = psiFile.findElementAt(offset)
         ?: return@readAction "No element at position ($line:$column)"
 
     // Position on a *usage*: resolve the reference to its declaration.
     // Position on the *declaration* itself: take the enclosing named declaration.
-    val target = generateSequence(element) { it.parent }
-        .mapNotNull { it.reference }
-        .firstOrNull()
-        ?.resolve()
-        ?: PsiTreeUtil.getParentOfType(element, PsiNameIdentifierOwner::class.java, false)
-        ?: return@readAction "No declaration or reference at position ($line:$column)"
+    val reference = psiFile.findReferenceAt(offset)
+    val target = if (reference != null) {
+        reference.resolve() ?: return@readAction "Unresolved reference at ($line:$column)"
+    } else {
+        PsiTreeUtil.getParentOfType(element, PsiNameIdentifierOwner::class.java, false)
+            ?.takeIf { it.nameIdentifier?.textRange?.contains(offset) == true }
+            ?: return@readAction "No declaration or reference at position ($line:$column)"
+    }
 
-    val targetName = (target as? PsiNamedElement)?.name ?: target.text.take(40)
-    val refs = ReferencesSearch.search(target, projectScope()).findAll()
+    val targetDocument = target.containingFile?.let { PsiDocumentManager.getInstance(project).getDocument(it) }
+    if (targetDocument != null && (FileDocumentManager.getInstance().isDocumentUnsaved(targetDocument) ||
+            !PsiDocumentManager.getInstance(project).isCommitted(targetDocument))) {
+        return@readAction "Definition document changed. Request a saved snapshot."
+    }
+
+    val targetName = (target as? PsiNamedElement)?.name ?: "<unnamed>"
+    val refs = mutableListOf<com.intellij.psi.PsiReference>()
+    val complete = ReferencesSearch.search(target, projectScope()).forEach(com.intellij.util.Processor { ref ->
+        if (refs.size == maxResults) {
+            false
+        } else {
+            refs.add(ref)
+            true
+        }
+    })
     if (refs.isEmpty()) {
         "No callers found for $targetName"
     } else {
         buildString {
             appendLine("Callers of $targetName (${refs.size}):")
             appendLine()
-            refs.take(maxResults).forEachIndexed { index, ref ->
+            refs.forEachIndexed { index, ref ->
                 val refElement = ref.element
                 val refFile = refElement.containingFile?.virtualFile?.path ?: "unknown"
                 val refDocument = refElement.containingFile?.let {
                     FileDocumentManager.getInstance().getDocument(it.virtualFile)
+                }
+                if (refDocument != null && (FileDocumentManager.getInstance().isDocumentUnsaved(refDocument) ||
+                        !PsiDocumentManager.getInstance(project).isCommitted(refDocument))) {
+                    return@readAction "Caller document changed. Request a saved snapshot."
                 }
                 val refLine = refDocument?.getLineNumber(refElement.textOffset)?.plus(1) ?: -1
                 val caller = PsiTreeUtil.getParentOfType(refElement, PsiNameIdentifierOwner::class.java, true)
@@ -60,8 +92,8 @@ val result = readAction {
 
                 appendLine("${index + 1}. $callerName - $refFile:$refLine")
             }
-            if (refs.size > maxResults) {
-                appendLine("... and ${refs.size - maxResults} more")
+            if (!complete) {
+                appendLine("Truncated after $maxResults references")
             }
         }
     }
@@ -100,6 +132,10 @@ val maxResults = 20
 
 
 val result = readAction {
+    require(maxResults in 1..100)
+    if (com.intellij.openapi.project.DumbService.isDumb(project)) {
+        return@readAction "Indexing. Try again when smart mode is available."
+    }
     val virtualFile = findFile(filePath)
         ?: return@readAction "File not found: $filePath"
     val psiFile = PsiManager.getInstance(project).findFile(virtualFile)
@@ -107,29 +143,58 @@ val result = readAction {
     val document = FileDocumentManager.getInstance().getDocument(virtualFile)
         ?: return@readAction "Cannot get document for: $filePath"
 
+    if (FileDocumentManager.getInstance().isDocumentUnsaved(document) ||
+        !PsiDocumentManager.getInstance(project).isCommitted(document)) {
+        return@readAction "Document changed. Wait for PSI or ask the user to save."
+    }
+    if (line !in 1..document.lineCount || column < 1 ||
+        column > document.getLineEndOffset(line - 1) - document.getLineStartOffset(line - 1)) {
+        return@readAction "Invalid position ($line:$column)"
+    }
     val offset = document.getLineStartOffset(line - 1) + (column - 1)
     val element = psiFile.findElementAt(offset)
         ?: return@readAction "No element at position ($line:$column)"
 
-    val reference = generateSequence(element) { it.parent }
-        .mapNotNull { it.reference }
-        .firstOrNull()
-    val method = (reference?.resolve() as? PsiMethod)
-        ?: PsiTreeUtil.getParentOfType(element, PsiMethod::class.java, false)
-        ?: return@readAction "No method found at position ($line:$column)"
+    val reference = psiFile.findReferenceAt(offset)
+    val method = if (reference != null) {
+        val target = reference.resolve() ?: return@readAction "Unresolved reference at ($line:$column)"
+        target as? PsiMethod ?: return@readAction "Not a method at ($line:$column)"
+    } else {
+        PsiTreeUtil.getParentOfType(element, PsiMethod::class.java, false)
+            ?.takeIf { it.nameIdentifier?.textRange?.contains(offset) == true }
+            ?: return@readAction "No method found at position ($line:$column)"
+    }
 
-    val refs = MethodReferencesSearch.search(method, projectScope(), true).findAll()
+    val targetDocument = method.containingFile?.let { PsiDocumentManager.getInstance(project).getDocument(it) }
+    if (targetDocument != null && (FileDocumentManager.getInstance().isDocumentUnsaved(targetDocument) ||
+            !PsiDocumentManager.getInstance(project).isCommitted(targetDocument))) {
+        return@readAction "Definition document changed. Request a saved snapshot."
+    }
+
+    val refs = mutableListOf<com.intellij.psi.PsiReference>()
+    val complete = MethodReferencesSearch.search(method, projectScope(), true).forEach(com.intellij.util.Processor { ref ->
+        if (refs.size == maxResults) {
+            false
+        } else {
+            refs.add(ref)
+            true
+        }
+    })
     if (refs.isEmpty()) {
         "No callers found for ${method.name}"
     } else {
         buildString {
             appendLine("Callers of ${method.name} (${refs.size}):")
             appendLine()
-            refs.take(maxResults).forEachIndexed { index, ref ->
+            refs.forEachIndexed { index, ref ->
                 val refElement = ref.element
                 val refFile = refElement.containingFile?.virtualFile?.path ?: "unknown"
                 val refDocument = refElement.containingFile?.let {
                     FileDocumentManager.getInstance().getDocument(it.virtualFile)
+                }
+                if (refDocument != null && (FileDocumentManager.getInstance().isDocumentUnsaved(refDocument) ||
+                        !PsiDocumentManager.getInstance(project).isCommitted(refDocument))) {
+                    return@readAction "Caller document changed. Request a saved snapshot."
                 }
                 val refLine = refDocument?.getLineNumber(refElement.textOffset)?.plus(1) ?: -1
                 val caller = PsiTreeUtil.getParentOfType(refElement, PsiMethod::class.java, false)
@@ -137,8 +202,8 @@ val result = readAction {
 
                 appendLine("${index + 1}. $callerName - $refFile:$refLine")
             }
-            if (refs.size > maxResults) {
-                appendLine("... and ${refs.size - maxResults} more")
+            if (!complete) {
+                appendLine("Truncated after $maxResults references")
             }
         }
     }

@@ -37,6 +37,12 @@ fun PromptGenerationContext.generateIndexClazz(
     val typeSpec = TypeSpec.classBuilder(classType)
         .superclass(promptRootBaseClass)
         .addProperty(rootsProp)
+        .addType(TypeSpec.companionObjectBuilder()
+            .addProperty(PropertySpec.builder("CATALOG_URI", String::class)
+                .addModifiers(KModifier.CONST)
+                .initializer("%S", buildArticleUri("", "catalog"))
+                .build())
+            .build())
         .build()
 
     val fileSpec = FileSpec.builder(classType.packageName, classType.simpleName + ".kt")

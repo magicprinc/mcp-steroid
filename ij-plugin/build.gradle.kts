@@ -162,6 +162,7 @@ dependencies {
         // `intellijPlatformTestBundledPlugins`, never the main IDE classpath.
         testBundledPlugin("com.intellij.java")
         testBundledPlugin("org.jetbrains.kotlin")
+        testBundledPlugin("Git4Idea")
         // Direct (compile-time) access to IntelliJ's bundled MCP server plugin so
         // `IntelliJMcpServerProbe` can call McpServerService.getInstance() without
         // reflection. The plugin is bundled in IDEA 2025.3+ but the **user can
@@ -171,6 +172,7 @@ dependencies {
         // VCS moved out of the platform in 263, regardless of how the IDE was provisioned.
         if (Regex("""^(?:263|2026\.3)(?:[.-]|$)""").containsMatchIn(targetIdeVersion)) {
             bundledPlugin("com.intellij.platform.vcs")
+            bundledModule("intellij.platform.vcs.core")
             bundledModule("intellij.platform.vcs.shared")
         }
         if (installedIdea != null) testFramework(TestFrameworkType.Platform, version = targetIdeVersion)

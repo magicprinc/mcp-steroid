@@ -2,8 +2,6 @@
 package com.jonnyzzz.mcpSteroid.mcp
 
 import com.jonnyzzz.mcpSteroid.server.McpProgressReporter
-import com.jonnyzzz.mcpSteroid.thisLogger
-import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.jsonObject
@@ -15,12 +13,6 @@ import kotlin.time.Duration.Companion.seconds
  * Registry for MCP tools.
  */
 class McpToolRegistry : McpToolRegistrar {
-    private val log = thisLogger()
-
-    private val jsonToLogMessages = Json {
-        prettyPrint = true
-    }
-
     private val tools = mutableMapOf<String, McpTool>()
 
     /**
@@ -47,9 +39,6 @@ class McpToolRegistry : McpToolRegistrar {
                 content = listOf(ContentItem.Text(text = "Tool not found: ${params.name}")),
                 isError = true
             )
-
-        val textParams = jsonToLogMessages.encodeToString(params.rawArguments)
-        log.info("callTool with parameters: $textParams")
 
         val progressToken = params.rawArguments["arguments"]
             ?.jsonObject

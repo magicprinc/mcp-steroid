@@ -15,6 +15,7 @@ import org.bytedeco.leptonica.global.leptonica
 import org.bytedeco.tesseract.global.tesseract
 import java.awt.image.BufferedImage
 import java.io.File
+import java.io.PrintStream
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.Paths
@@ -35,12 +36,19 @@ fun main(args: Array<String>) {
     val options = parseArgs(args) ?: return
     try {
         val result = extractText(options)
-        println(json.encodeToString(result))
+        writeOcrResult(result, System.out)
     } catch (e: Throwable) {
         System.err.println("OCR failed: ${e.message}")
         e.printStackTrace(System.err)
         exitProcess(1)
     }
+}
+
+internal fun writeOcrResult(result: OcrResult, output: PrintStream) {
+    // The IDE reads UTF-8 even when Windows gives stdout a legacy code page.
+    output.write(json.encodeToString(result).toByteArray(Charsets.UTF_8))
+    output.write('\n'.code)
+    output.flush()
 }
 
 private fun parseArgs(args: Array<String>): OcrOptions? {

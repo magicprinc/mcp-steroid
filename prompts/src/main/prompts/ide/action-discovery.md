@@ -36,7 +36,7 @@ val vf = LocalFileSystem.getInstance().refreshAndFindFileByPath(filePath)
     ?: error("File not found: $filePath")
 
 val editor = withContext(Dispatchers.EDT) {
-    val editors = FileEditorManager.getInstance(project).openFile(vf, true)
+    val editors = FileEditorManager.getInstance(project).openFile(vf, com.intellij.openapi.fileEditor.FileEditorOpenRequest.withFocus(true)).allEditors
     editors.filterIsInstance<TextEditor>().firstOrNull()?.editor
         ?: error("No text editor for $filePath")
 }

@@ -21,7 +21,7 @@ val testFile = LocalFileSystem.getInstance().refreshAndFindFileByPath(
     project.basePath + "/MyProject.Tests/MyTests.cs"
 ) ?: error("Test file not found")
 val editors = withContext(Dispatchers.EDT) {
-    FileEditorManager.getInstance(project).openFile(testFile, true)
+    FileEditorManager.getInstance(project).openFile(testFile, com.intellij.openapi.fileEditor.FileEditorOpenRequest.withFocus(true)).allEditors
 }
 val editor = editors.filterIsInstance<TextEditor>().firstOrNull()?.editor
     ?: error("No text editor")
@@ -74,7 +74,7 @@ val testFile = LocalFileSystem.getInstance().refreshAndFindFileByPath(
     project.basePath + "/src/test/kotlin/com/example/MyTest.kt"
 ) ?: error("Test file not found")
 val editors = withContext(Dispatchers.EDT) {
-    FileEditorManager.getInstance(project).openFile(testFile, true)
+    FileEditorManager.getInstance(project).openFile(testFile, com.intellij.openapi.fileEditor.FileEditorOpenRequest.withFocus(true)).allEditors
 }
 val editor = editors.filterIsInstance<TextEditor>().firstOrNull()?.editor
     ?: error("No text editor")

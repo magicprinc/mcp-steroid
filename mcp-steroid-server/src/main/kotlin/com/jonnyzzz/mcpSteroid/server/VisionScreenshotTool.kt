@@ -13,26 +13,8 @@ import kotlinx.serialization.Transient
 class VisionScreenshotToolSpec(val handler: () -> VisionScreenshotToolHandler) : McpToolBase() {
     override val name = "steroid_take_screenshot"
 
-    override val description = """
-        Capture a screenshot of the IDE and return an image payload.
-
-        HEAVY ENDPOINT: This is intended for debugging and tricky configuration only.
-        Prefer steroid_execute_code for regular automation.
-
-        Use steroid_list_windows when multiple IDE windows are open and pass window_id to target a specific window.
-
-        The screenshot and component tree are saved under the execution folder:
-        - screenshot.png
-        - screenshot-tree.md
-        - screenshot-meta.json
-
-        Coordinates are in the IDE window's LOGICAL pixels. Feed them back only to steroid_input
-        (sequence "click:Left@x,y"), which maps them onto the live component. Do NOT pass these
-        coordinates to external tools like xdotool — those use the X display's PHYSICAL pixels and
-        will be off by the display scale factor; for xdotool, source coordinates from scrot instead.
-
-        After execution, call steroid_execute_feedback to log your feedback.
-    """.trimIndent()
+    override val description = "Capture one IDE window for UI debugging. Select window_id via steroid_list_windows. The image, tree and metadata are " +
+        "saved. Use logical coordinates only with steroid_input. Avoid sensitive views."
     override val cliSynopsis = "capture a screenshot of the IDE"
 
     /** Its result always carries the captured PNG, so `--out` can redirect it. */

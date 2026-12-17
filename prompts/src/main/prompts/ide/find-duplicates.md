@@ -163,7 +163,8 @@ Submit this as a single `steroid_execute_code` call. Adjust `targetExtensions` t
 import com.intellij.codeInspection.InspectionEngine
 import com.intellij.codeInspection.ProblemDescriptor
 import com.intellij.codeInspection.ex.LocalInspectionToolWrapper
-import com.intellij.openapi.progress.EmptyProgressIndicator
+import com.intellij.openapi.application.ReadAction
+import com.intellij.openapi.progress.coroutineToIndicator
 import com.intellij.psi.PsiManager
 import com.intellij.psi.search.FilenameIndex
 import com.intellij.psi.search.GlobalSearchScope
@@ -209,31 +210,33 @@ val clusters = mutableListOf<CloneCluster>()
 
 for (vf in files) {
     if (clusters.size >= maxClustersToReport) break
-    val perFile = readAction {
-        val psiFile = PsiManager.getInstance(project).findFile(vf) ?: return@readAction emptyList<CloneCluster>()
-        val raw: List<ProblemDescriptor> = InspectionEngine.inspectEx(
-            listOf(wrapper),
-            psiFile,
-            psiFile.textRange,
-            psiFile.textRange,
-            false,
-            false,
-            true,
-            EmptyProgressIndicator(),
-            PairProcessor<LocalInspectionToolWrapper, Any> { _, _ -> true },
-        ).values.flatten()
+    // inspectEx needs a progress indicator linked to the calling coroutine.
+    val perFile = coroutineToIndicator { indicator ->
+        ReadAction.nonBlocking<List<CloneCluster>> {
+            val psiFile = PsiManager.getInstance(project).findFile(vf) ?: return@nonBlocking emptyList<CloneCluster>()
+            val raw: List<ProblemDescriptor> = InspectionEngine.inspectEx(
+                listOf(wrapper),
+                psiFile,
+                psiFile.textRange,
+                psiFile.textRange,
+                false,
+                false,
+                true,
+                PairProcessor<LocalInspectionToolWrapper, Any> { _, _ -> true },
+            ).values.flatten()
 
-        raw.filterIsInstance<DuplicateProblemDescriptor>().mapNotNull { dpd ->
-            val tc: TextClone = dpd.textClone
-            val main = tc.main.toRange()
-            val dups = tc.duplicates.map { it.toRange() }
-            // Cluster identity = unordered set of all fragments. Sort the ranges, then join.
-            val key = (listOf(main) + dups)
-                .map { "${it.path}:${it.startLine}-${it.endLine}" }
-                .sorted()
-                .joinToString("|")
-            if (seenKeys.add(key)) CloneCluster(main = main, duplicates = dups) else null
-        }
+            raw.filterIsInstance<DuplicateProblemDescriptor>().mapNotNull { dpd ->
+                val tc: TextClone = dpd.textClone
+                val main = tc.main.toRange()
+                val dups = tc.duplicates.map { it.toRange() }
+                // Cluster identity = unordered set of all fragments. Sort the ranges, then join.
+                val key = (listOf(main) + dups)
+                    .map { "${it.path}:${it.startLine}-${it.endLine}" }
+                    .sorted()
+                    .joinToString("|")
+                if (seenKeys.add(key)) CloneCluster(main = main, duplicates = dups) else null
+            }
+        }.wrapProgress(indicator).executeSynchronously()
     }
     clusters += perFile
 }

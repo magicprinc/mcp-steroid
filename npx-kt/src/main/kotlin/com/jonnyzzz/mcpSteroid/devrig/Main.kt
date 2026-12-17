@@ -60,7 +60,7 @@ fun runDevrigMain(
 
         // Logging itself was configured at the top of this function; this only records the startup line,
         // which needs a validated home.
-        configureLoggingAndLogStarted(homePaths, rawArgs.toList())
+        configureLoggingAndLogStarted(homePaths)
 
         val lifetime = CloseableStackHost()
         try {

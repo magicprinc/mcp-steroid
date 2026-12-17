@@ -12,6 +12,7 @@ import io.ktor.client.statement.bodyAsText
 import io.ktor.http.*
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.decodeFromJsonElement
+import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
 import kotlin.time.Duration.Companion.seconds
@@ -44,6 +45,42 @@ class FetchResourceToolTest : BasePlatformTestCase() {
         } finally {
             super.tearDown()
         }
+    }
+
+    fun testSubtypeGuideFromToolListing(): Unit = timeoutRunBlocking(30.seconds) {
+        val server = SteroidsMcpServer.getInstance()
+        server.startServerIfNeeded()
+        var instructions = ""
+        val session = initializeSession(server) { instructions = it }
+        val body = client.post(server.mcpUrl) {
+            contentType(ContentType.Application.Json)
+            accept(ContentType.Application.Json)
+            header(McpHttpTransport.SESSION_HEADER, session)
+            setBody("""{"jsonrpc":"2.0","id":"tools-list","method":"tools/list"}""")
+        }.bodyAsText()
+
+        val rpc = McpJson.decodeFromString<JsonRpcResponse>(body)
+        val tools = McpJson.decodeFromJsonElement<ToolsListResult>(rpc.result!!).tools
+        assertEquals(8, tools.size)
+        assertEquals(8, tools.map { it.name }.toSet().size)
+        val fetch = tools.single { "uri" in it.inputSchema.getValue("properties").jsonObject }
+        val entry = Regex("mcp-steroid://[a-z-]+\\b(?!/)").find(instructions)?.value
+            ?: error("No group browser in initialize")
+        assertTrue(fetch.description.orEmpty().contains(entry))
+
+        suspend fun fetchText(uri: String): String {
+            val result = callFetchResource(server, session, uri, fetch.name)
+            assertFalse(result.isError)
+            return result.content.filterIsInstance<ContentItem.Text>().single().text
+        }
+
+        val ide = fetchText(entry).lines().single { it.endsWith("/ide") }.removePrefix("- ")
+        val matches = fetchText("$ide?q=hierarchy")
+        val guide = matches.lines().map { it.removePrefix("- ").substringBefore(" — ") }
+            .single { it.endsWith("/type-hierarchy") }
+        val recipe = fetchText(guide)
+        assertTrue(recipe.contains("ClassInheritorsSearch.search"))
+        assertTrue(recipe.contains("checkDeep"))
     }
 
     fun testFetchResourceReturnsSkillGuide(): Unit = timeoutRunBlocking(30.seconds) {
@@ -135,7 +172,10 @@ class FetchResourceToolTest : BasePlatformTestCase() {
         )
     }
 
-    private suspend fun initializeSession(server: SteroidsMcpServer): String {
+    private suspend fun initializeSession(
+        server: SteroidsMcpServer,
+        instructions: (String) -> Unit = {},
+    ): String {
         val initResponse = client.post(server.mcpUrl) {
             contentType(ContentType.Application.Json)
             accept(ContentType.Application.Json)
@@ -155,6 +195,10 @@ class FetchResourceToolTest : BasePlatformTestCase() {
         }
 
         assertEquals(HttpStatusCode.OK, initResponse.status)
+        val body = initResponse.bodyAsText()
+
+        val rpc = McpJson.decodeFromString<JsonRpcResponse>(body)
+        instructions(McpJson.decodeFromJsonElement<InitializeResult>(rpc.result!!).instructions.orEmpty())
         val sessionId = initResponse.headers[McpHttpTransport.SESSION_HEADER]
         assertNotNull("Server must issue an MCP session ID", sessionId)
         return sessionId!!
@@ -164,6 +208,7 @@ class FetchResourceToolTest : BasePlatformTestCase() {
         server: SteroidsMcpServer,
         sessionId: String,
         uri: String,
+        toolName: String = "steroid_fetch_resource",
     ): ToolCallResult {
         val response = client.post(server.mcpUrl) {
             contentType(ContentType.Application.Json)
@@ -174,7 +219,7 @@ class FetchResourceToolTest : BasePlatformTestCase() {
                 put("id", "fetch-resource-1")
                 put("method", "tools/call")
                 putJsonObject("params") {
-                    put("name", "steroid_fetch_resource")
+                    put("name", toolName)
                     putJsonObject("arguments") {
                         put("uri", uri)
                         // `project_name` is required by FetchResourceToolHandler — even
@@ -188,7 +233,9 @@ class FetchResourceToolTest : BasePlatformTestCase() {
         }
 
         assertEquals(HttpStatusCode.OK, response.status)
-        val rpc = McpJson.decodeFromString<JsonRpcResponse>(response.bodyAsText())
+        val body = response.bodyAsText()
+
+        val rpc = McpJson.decodeFromString<JsonRpcResponse>(body)
         assertNull("steroid_fetch_resource should not return JSON-RPC error", rpc.error)
         return McpJson.decodeFromJsonElement(rpc.result!!)
     }

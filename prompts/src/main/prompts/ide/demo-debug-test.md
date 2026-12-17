@@ -23,7 +23,7 @@ val basePath = project.basePath ?: error("No basePath")
 val testFile = LocalFileSystem.getInstance().refreshAndFindFileByPath(basePath + "/MyProject.Tests/MyTests.cs")
     ?: error("Test file not found")
 val editors = withContext(Dispatchers.EDT) {
-    FileEditorManager.getInstance(project).openFile(testFile, true)
+    FileEditorManager.getInstance(project).openFile(testFile, com.intellij.openapi.fileEditor.FileEditorOpenRequest.withFocus(true)).allEditors
 }
 val editor = (editors.filterIsInstance<TextEditor>().firstOrNull() ?: error("No text editor")).editor
 val classOffset = editor.document.text.indexOf("class MyTests")
@@ -66,7 +66,7 @@ val basePath = project.basePath ?: error("No basePath")
 val testFile = LocalFileSystem.getInstance().refreshAndFindFileByPath(basePath + "/src/test/kotlin/com/example/MyTest.kt")
     ?: error("Test file not found")
 val editors = withContext(Dispatchers.EDT) {
-    FileEditorManager.getInstance(project).openFile(testFile, true)
+    FileEditorManager.getInstance(project).openFile(testFile, com.intellij.openapi.fileEditor.FileEditorOpenRequest.withFocus(true)).allEditors
 }
 val editor = (editors.filterIsInstance<TextEditor>().firstOrNull() ?: error("No text editor")).editor
 

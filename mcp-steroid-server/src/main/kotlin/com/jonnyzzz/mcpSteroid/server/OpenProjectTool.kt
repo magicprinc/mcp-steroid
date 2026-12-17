@@ -75,16 +75,7 @@ class OpenProjectToolSpec(
     // Registered/advertised only when includeBackendName is true.
     val backendName = if (includeBackendName) {
         InputSchemaElement.param("backend_name")
-            .description(
-                "Optional. The backend to open the project in — an opaque id like \"iu-9fk2a0xQ\" " +
-                    "returned by steroid_open_project when called with no backend_name and several " +
-                    "candidates exist. Omit when there is exactly one candidate: the handler picks it " +
-                    "automatically and starts it if needed. A startable (installed but not running) " +
-                    "managed IDE is started automatically; the call blocks until the IDE is reachable. " +
-                    "PREFER the backend that already has the same project — or another git worktree of " +
-                    "the same repository — open: worktrees share build/index/VCS context, avoiding " +
-                    "redundant indexing. See ${ManagingBackendsPromptArticle().uri}."
-            )
+            .description("Omit to auto-select. If several IDEs match, retry with a returned ID for the same repository.")
             .cliSynopsis("backend id from `devrig backend --json` to target")
             .string()
             .registerToSchema()
@@ -142,42 +133,14 @@ class OpenProjectToolSpec(
     }
 
     private companion object {
-        val BASE_DESCRIPTION = """Open a project in the IDE. Starting a managed backend may block until its MCP endpoint is reachable; the project-open request itself remains asynchronous.
+        val BASE_DESCRIPTION = """Open a project asynchronously. Only trust approved paths (trust_project defaults to true).
+Poll steroid_list_projects for the path and its project_name. Check dialogs via steroid_list_windows if a UI exists.
+Remote Development needs no frontend. For first Maven or Gradle imports, fetch ${ExecuteCodeMavenPromptArticle().uri}
+or ${ExecuteCodeGradlePromptArticle().uri}, trigger and await configuration (Maven uses Observation.awaitConfiguration),
+then query indexes in smartReadAction."""
 
-IMPORTANT: Project opening is ASYNCHRONOUS. Verify routing and build-model readiness separately.
-
-Verification Workflow:
-1. Call steroid_open_project with the project path
-2. Poll steroid_list_projects until the path appears; keep its opaque project_name for project-scoped calls
-3. If a frontend window exists, steroid_list_windows reports modal/indexing/initialized state. An
-   unattended Remote Development backend needs no frontend or screenshot; do not block semantic work on one
-4. Project listing and window flags prove IDE reachability, not Maven/Gradle model import. On a first
-   Maven/Gradle open, fetch `${ExecuteCodeMavenPromptArticle().uri}` or
-   `${ExecuteCodeGradlePromptArticle().uri}`, trigger and await configuration exactly as that recipe
-   shows (the Maven recipe uses Observation.awaitConfiguration(project)), then run indexed queries in
-   smartReadAction
-
-Dialog Handling:
-- If trust_project=true (default), the trust dialog is skipped automatically
-- Other dialogs (project type, SDK selection, etc.) may still appear in a frontend IDE
-- When steroid_list_windows reports modalDialogShowing=true, use steroid_take_screenshot + steroid_input"""
-
-        val BACKEND_NAME_DESCRIPTION = """Choosing a backend (multiple IDEs):
-This connection can route to more than one running IDE. Call steroid_open_project WITHOUT a backend_name
-first: if there are several candidates the tool returns them in the error message — pick one and retry
-with backend_name set. PREFER the backend that already has the same project — or a git worktree of
-the same repo — open: worktrees share build/index/VCS context and reusing that IDE avoids redundant
-indexing. A startable (installed but not running) managed IDE is started automatically when chosen;
-the call blocks until the IDE is reachable.
-
-Managing backends from the agent:
-On a clean machine, `devrig backend download --json` lists product ids with their latest stable versions.
-Install one with `devrig backend download <id> [--version <version>]`; for an unattended IDEA 2026.2
-Remote Development backend use `devrig backend download idea-ultimate --version <version>`. Then call
-steroid_open_project: when it is the sole installed candidate, the tool starts it automatically and waits
-until it is reachable. No separate start and no frontend window are required. `devrig backend start/stop`
-remain available for explicit lifecycle diagnostics; `devrig backend provision` updates a running IDE.
-devrig is on PATH as `devrig` — just run it.
+        val BACKEND_NAME_DESCRIPTION = """With one installed backend this tool starts it automatically and waits for MCP.
+Without one, devrig backend download --json lists the latest stable versions. Get approval before installing.
 See ${ManagingBackendsPromptArticle().uri}."""
     }
 }

@@ -1,6 +1,7 @@
 /* Copyright 2025-2026 Eugene Petrenko (mcp@jonnyzzz.com); Copyright 2025-2026 JetBrains. Use of this source code is governed by the Apache 2.0 license. */
 package com.jonnyzzz.mcpSteroid
 
+import com.intellij.openapi.util.Disposer
 import com.intellij.testFramework.common.timeoutRunBlocking
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import com.jonnyzzz.mcpSteroid.mcp.*
@@ -35,6 +36,15 @@ class McpSamplingIntegrationTest : BasePlatformTestCase() {
         client = HttpClient(CIO) {
             expectSuccess = false
         }
+    }
+
+    private fun CoroutineScope.samplingServer(): SteroidsMcpServer {
+        // The extra sampling tool must never leak into the application's shared registry.
+        val server = SteroidsMcpServer(this)
+        Disposer.register(testRootDisposable, server)
+        server.startServerIfNeeded()
+        server.getServer().toolRegistry.registerTool(SamplingTestToolHandler())
+        return server
     }
 
     override fun tearDown() {
@@ -124,11 +134,7 @@ class McpSamplingIntegrationTest : BasePlatformTestCase() {
      * doesn't support sampling.
      */
     fun testSamplingToolWithoutClientSupport(): Unit = timeoutRunBlocking(30.seconds) {
-        val server = SteroidsMcpServer.getInstance()
-        server.startServerIfNeeded()
-
-        // Register the test sampling tool
-        server.getServer().toolRegistry.registerTool(SamplingTestToolHandler())
+        val server = samplingServer()
 
         // Initialize WITHOUT sampling capability
         val initResponse = client.post(server.mcpUrl) {
@@ -190,11 +196,7 @@ class McpSamplingIntegrationTest : BasePlatformTestCase() {
      * This simulates a client that responds to sampling requests.
      */
     fun testSamplingBidirectionalFlow(): Unit = timeoutRunBlocking(60.seconds) {
-        val server = SteroidsMcpServer.getInstance()
-        server.startServerIfNeeded()
-
-        // Register the test sampling tool
-        server.getServer().toolRegistry.registerTool(SamplingTestToolHandler())
+        val server = samplingServer()
 
         // Initialize WITH sampling capability
         val initResponse = client.post(server.mcpUrl) {

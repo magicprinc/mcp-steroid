@@ -31,6 +31,7 @@ class LspExamplesExecutionTest : BasePlatformTestCase() {
     override fun setUp() {
         super.setUp()
         val sampleText = $$"""
+            // SYNTHETIC_SOURCE_MARKER
             package sample
 
             class Greeter(val name: String) {
@@ -168,7 +169,16 @@ class LspExamplesExecutionTest : BasePlatformTestCase() {
         )
 
         val result = executeExample("go-to-definition", code)
-        assertExampleResult(result, "definition", ignoreCase = true)
+        assertExampleResult(result, "Definition found:")
+        assertTrue(getTextContent(result).contains("Symbol: Greeter"))
+    }
+
+    fun testDefinitionOnACommentDoesNotPrintTheCommentOrClaimADeclaration(): Unit = timeoutRunBlocking(60.seconds) {
+        val raw = index.goToDefinitionMd.ktBlock000.readPrompt()
+        val code = configureExample(raw, filePath = sampleFilePath, line = 1, column = 6)
+        val result = executeExample("definition-comment", code)
+        assertExampleResult(result, "No definition found")
+        assertFalse(getTextContent(result).contains("SYNTHETIC_SOURCE_MARKER"))
     }
 
     fun testFindReferencesExampleExecutes(): Unit = timeoutRunBlocking(60.seconds) {

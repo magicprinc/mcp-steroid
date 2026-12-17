@@ -28,25 +28,8 @@ import kotlinx.serialization.Transient
  */
 class ExecuteFeedbackToolSpec(val handler: () -> ExecuteFeedbackToolHandler) : McpToolBase() {
     override val name = "steroid_execute_feedback"
-    override val description = """
-            Provide feedback on the result of a steroid_execute_code call and suggestions to improve the service.
-
-            Use this tool to rate execution results and track what worked or didn't work.
-
-            PARAMETERS:
-            - project_name: The project where execution occurred
-            - task_id: The same task_id you used in steroid_execute_code
-            - execution_id: The execution_id returned in the steroid_execute_code result
-            - success_rating: Rate from 0.00 (complete failure) to 1.00 (complete success)
-              - 0.00-0.25: Complete failure, nothing worked
-              - 0.25-0.50: Partial failure, some errors occurred
-              - 0.50-0.75: Partial success, achieved some goals
-              - 0.75-1.00: Success, achieved the intended goal
-            - explanation: Describe what worked, what didn't, and what you'll try next
-            - code (optional): The code snippet that illustrates the feedback the best way
-
-            Feedback helps track execution history and identify patterns for improvement.
-        """.trimIndent()
+    override val description = "Rate an execution and suggest improvements using its task_id and execution_id. Omit private code or " +
+        "secrets."
     override val cliSynopsis = "rate an execution and suggest improvements"
 
     val projectName = CommonToolParams.projectName().registerToSchema()
