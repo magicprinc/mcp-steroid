@@ -31,7 +31,7 @@ val snapshots = withContext(Dispatchers.EDT) {
     val viewer = DiffDataKeys.DIFF_VIEWER.getData(context) as? SimpleDiffViewer
         ?: error("Focused side-by-side text diff is unavailable")
     check(!viewer.isDisposed && !viewer.hasPendingRediff()) { "Diff is updating" }
-    val editor = DiffDataKeys.CURRENT_EDITOR.getData(context) ?: error("Focus a diff pane")
+    val editor = CommonDataKeys.EDITOR.getData(context) ?: error("Focus a diff pane")
     check(editor === viewer.editor1 || editor === viewer.editor2)
     check(!editor.isDisposed && editor.contentComponent.isShowing && editor.caretModel.caretCount == 1)
     check(!editor.selectionModel.hasSelection()) { "Place one caret in the change without a selection" }
