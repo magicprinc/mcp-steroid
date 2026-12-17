@@ -17,7 +17,10 @@ import com.intellij.openapi.Disposable
 import com.intellij.openapi.actionSystem.ActionManager
 import com.intellij.openapi.actionSystem.AnActionEvent
 import com.intellij.openapi.application.ApplicationManager
+import com.intellij.openapi.editor.EditorFactory
 import com.intellij.openapi.editor.LogicalPosition
+import com.intellij.openapi.editor.event.EditorFactoryEvent
+import com.intellij.openapi.editor.event.EditorFactoryListener
 import com.intellij.openapi.fileEditor.FileEditorManager
 import com.intellij.testFramework.PlatformTestUtil
 import java.security.MessageDigest
@@ -155,6 +158,16 @@ class NativeGitReviewTest : HeavyPlatformTestCase() {
             assertTrue(area.text.startsWith(review.selected.text))
             assertFalse(area.isEditable)
             val button = UIUtil.findComponentsOfType(pane, JButton::class.java).single { it.text == "Open other" }
+            // A real diff tab aborts rediff when the related editor replaces it. The headless panel never hides.
+            var hidden = false
+            EditorFactory.getInstance().addEditorFactoryListener(object : EditorFactoryListener {
+                override fun editorCreated(event: EditorFactoryEvent) {
+                    if (event.editor.project == project && event.editor.document.text == newText) {
+                        hidden = true
+                        viewer.abortRediff()
+                    }
+                }
+            }, owner)
             button.doClick(0)
             val files = FileEditorManager.getInstance(project)
             PlatformTestUtil.waitWithEventsDispatching("Open the related revision", {
@@ -163,6 +176,7 @@ class NativeGitReviewTest : HeavyPlatformTestCase() {
             val opened = requireNotNull(files.selectedTextEditor)
             val openedFile = requireNotNull(opened.virtualFile)
             try {
+                assertTrue("The diff was hidden during navigation", hidden)
                 assertEquals(newText, blob)
                 assertEquals(newText, opened.document.text)
                 assertEquals(2, opened.caretModel.logicalPosition.line)

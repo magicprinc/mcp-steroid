@@ -67,13 +67,16 @@ internal class ReviewSession private constructor(private val viewer: SimpleDiffV
     private var generation = 0L
 
     override fun onBeforeRediff() = reset()
-    override fun onRediffAborted() = reset()
+    // Opening the linked file hides the diff and aborts rediff before IDEA positions the caret.
+    override fun onRediffAborted() = reset(cancelPending = viewer.component.isShowing)
     override fun onDispose() = reset()
 
-    private fun reset() {
+    private fun reset(cancelPending: Boolean = true) {
         generation++
-        pending?.cancel(true)
-        pending = null
+        if (cancelPending) {
+            pending?.cancel(true)
+            pending = null
+        }
         popup?.cancel()
         popup = null
     }
