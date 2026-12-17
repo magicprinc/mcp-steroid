@@ -16,7 +16,10 @@ import com.intellij.openapi.actionSystem.ActionUiKind
 import com.intellij.openapi.Disposable
 import com.intellij.openapi.actionSystem.ActionManager
 import com.intellij.openapi.actionSystem.AnActionEvent
+import com.intellij.openapi.actionSystem.CommonDataKeys
+import com.intellij.openapi.actionSystem.impl.SimpleDataContext
 import com.intellij.openapi.application.ApplicationManager
+import com.intellij.openapi.editor.Editor
 import com.intellij.openapi.editor.EditorFactory
 import com.intellij.openapi.editor.LogicalPosition
 import com.intellij.openapi.editor.event.EditorFactoryEvent
@@ -86,6 +89,7 @@ class NativeGitReviewTest : HeavyPlatformTestCase() {
                 val viewer = viewer(request, owner, 2)
                 val another = viewer(second, owner, 3)
                 assertNotSame(ReviewSession.forViewer(viewer), ReviewSession.forViewer(another))
+                checkEditorContext(viewer)
                 Triple(viewer, capture(viewer, true), capture(viewer, false))
             }
             checkNavigation(index, selections, newText, owner)
@@ -121,6 +125,29 @@ class NativeGitReviewTest : HeavyPlatformTestCase() {
             editor.caretModel.moveToLogicalPosition(LogicalPosition(line - 1, 0))
         }
         return viewer
+    }
+
+    private fun checkEditorContext(viewer: SimpleDiffViewer) {
+        val action = requireNotNull(ActionManager.getInstance().getAction("McpSteroid.ExplainChange"))
+        for (editor in viewer.editors) {
+            val other = viewer.editors.single { it !== editor }
+            val previous = other.caretModel.offset
+            other.caretModel.moveToOffset(0)
+            // The diff snapshot can still point at the opposite pane after focus changes.
+            fun enabledFor(source: Editor, snapshot: Editor): Boolean {
+                val context = SimpleDataContext.builder()
+                    .add(DiffDataKeys.DIFF_VIEWER, viewer)
+                    .add(CommonDataKeys.EDITOR, source)
+                    .add(DiffDataKeys.CURRENT_EDITOR, snapshot)
+                    .build()
+                val event = AnActionEvent.createEvent(action, context, null, "Diff.EditorPopupMenu", ActionUiKind.POPUP, null)
+                action.update(event)
+                return event.presentation.isEnabledAndVisible
+            }
+            assertTrue("The menu belongs to the changed line", enabledFor(editor, other))
+            assertFalse("The opposite pane cannot enable an unchanged line", enabledFor(other, editor))
+            other.caretModel.moveToOffset(previous)
+        }
     }
 
     private fun capture(viewer: SimpleDiffViewer, left: Boolean): ReviewSelection {

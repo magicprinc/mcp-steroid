@@ -6,6 +6,7 @@ import com.intellij.diff.tools.util.base.DiffViewerListener
 import com.intellij.execution.configurations.PathEnvironmentVariableUtil
 import com.intellij.openapi.actionSystem.ActionUpdateThread
 import com.intellij.openapi.actionSystem.AnActionEvent
+import com.intellij.openapi.actionSystem.CommonDataKeys
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.editor.Editor
 import com.intellij.openapi.fileChooser.FileChooser
@@ -53,7 +54,8 @@ internal class ExplainChangeAction : DumbAwareAction() {
 
     private fun selection(e: AnActionEvent): ReviewSelection? {
         val viewer = e.getData(DiffDataKeys.DIFF_VIEWER) as? SimpleDiffViewer ?: return null
-        return ReviewSelection.capture(viewer, e.getData(DiffDataKeys.CURRENT_EDITOR) ?: viewer.currentEditor)
+        // The diff snapshot can lag behind focus when the menu opens on the opposite pane.
+        return ReviewSelection.capture(viewer, e.getData(CommonDataKeys.EDITOR) ?: viewer.currentEditor)
     }
 }
 
